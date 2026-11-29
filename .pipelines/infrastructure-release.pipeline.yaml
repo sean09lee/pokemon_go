@@ -124,7 +124,7 @@ stages:
               failOnStandardError: false
 
           - task: AzureCLI@2
-            displayName: 'AI Foundry Workspace'
+            displayName: 'Foundry Workspace'
             inputs:
               azureSubscription: '$(azureSubscription)'
               scriptType: 'pscore'

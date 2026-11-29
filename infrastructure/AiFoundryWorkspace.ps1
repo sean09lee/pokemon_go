@@ -4,6 +4,7 @@
 # is registered as an agent within a project in this workspace.
 #
 # Orchestrator workspace is always in dev environment (shared resource).
+# Uses existing Key Vault and Storage Account (created by KeyVault.ps1 and AppConfiguration.ps1).
 [CmdletBinding()]
 param()
 
@@ -17,12 +18,17 @@ $rg = $names.ResourceGroup
 $aiFoundryName = $names.AiFoundry
 $workspace = $names.AiProject
 $location = $names.Location
+$keyVault = $names.KeyVault
+$appConfig = $names.AppConfig
+$appInsights = $names.AppInsights
 
 Write-Host "Azure AI Foundry Workspace Setup"
 Write-Host "=================================="
 Write-Host "Resource Group: $rg"
 Write-Host "AI Foundry Resource: $aiFoundryName"
 Write-Host "ML Workspace: $workspace"
+Write-Host "Key Vault (reusing): $keyVault"
+Write-Host "App Insights (reusing): $appInsights"
 Write-Host "Location: $location"
 Write-Host ""
 
@@ -56,26 +62,52 @@ $existingWorkspace = Get-AzResourceOrNull "az ml workspace show --name $workspac
 
 if ($null -eq $existingWorkspace) {
     Write-Host "ML Workspace '$workspace' does not exist. Creating..."
-    
+
     # Get the AI Foundry resource first (it must exist)
     $aiFoundry = Get-AzResourceOrNull "az cognitiveservices account show --name $aiFoundryName --resource-group $rg"
     if ($null -eq $aiFoundry) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
-    # Create the workspace linked to the AI Foundry account
+    # Verify existing Key Vault exists (created by KeyVault.ps1)
+    $existingKv = Get-AzResourceOrNull "az keyvault show --name $keyVault --resource-group $rg"
+    if ($null -eq $existingKv) {
+        throw "Key Vault '$keyVault' not found. Run the KeyVault.ps1 infrastructure step first."
+    }
+
+    # Verify existing App Insights exists (created by AppInsights.ps1)
+    $existingAppInsights = Get-AzResourceOrNull "az monitor app-insights component show --name $appInsights --resource-group $rg"
+    if ($null -eq $existingAppInsights) {
+        throw "Application Insights '$appInsights' not found. Run the AppInsights.ps1 infrastructure step first."
+    }
+
+    # Get the Key Vault resource ID
+    $kvResourceId = az keyvault show --name $keyVault --resource-group $rg --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($kvResourceId)) {
+        throw "Failed to retrieve Key Vault '$keyVault' resource ID."
+    }
+
+    # Get the App Insights resource ID
+    $aiResourceId = az monitor app-insights component show --name $appInsights --resource-group $rg --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($aiResourceId)) {
+        throw "Failed to retrieve Application Insights '$appInsights' resource ID."
+    }
+
+    # Create the workspace using existing Key Vault and App Insights
     az ml workspace create `
         --name $workspace `
         --resource-group $rg `
         --location $location `
+        --key-vault $kvResourceId `
+        --application-insights $aiResourceId `
         --tags $script:TagArguments `
         --output none
-    
+
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to create ML Workspace '$workspace'."
     }
-    
-    Write-Host "Created ML Workspace '$workspace'."
+
+    Write-Host "Created ML Workspace '$workspace' using existing Key Vault '$keyVault' and App Insights '$appInsights'."
 } else {
     Write-Host "ML Workspace '$workspace' already exists."
 }
