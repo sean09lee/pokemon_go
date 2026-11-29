@@ -129,7 +129,6 @@ if ($null -eq $existingWorkspace) {
         --key-vault $kvResourceId `
         --storage-account $saResourceId `
         --application-insights $appInsightsResourceId `
-        --container-registry `
         --tags $script:TagArguments `
         --output none
 
@@ -181,7 +180,6 @@ if ($null -eq $existingWorkspace) {
             --key-vault $kvResourceId `
             --storage-account $saResourceId `
             --application-insights $appInsightsResourceId `
-            --container-registry `
             --tags $script:TagArguments `
             --output none
 
