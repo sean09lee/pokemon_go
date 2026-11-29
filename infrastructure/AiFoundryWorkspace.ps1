@@ -20,6 +20,8 @@ $workspace = $names.AiProject
 $location = $names.Location
 $keyVault = $names.KeyVault
 $storageAccount = $names.StorageAccount
+$appInsights = $names.AppInsights
+$logAnalytics = $names.LogAnalytics
 
 Write-Host "Azure AI Foundry Workspace Setup"
 Write-Host "=================================="
@@ -28,6 +30,8 @@ Write-Host "AI Foundry Resource: $aiFoundryName"
 Write-Host "ML Workspace: $workspace"
 Write-Host "Key Vault (reusing): $keyVault"
 Write-Host "Storage Account (reusing): $storageAccount"
+Write-Host "Log Analytics (reusing): $logAnalytics"
+Write-Host "Application Insights (reusing): $appInsights"
 Write-Host "Location: $location"
 Write-Host ""
 
@@ -71,6 +75,19 @@ if ($null -eq $existingSa) {
     throw "Storage Account '$storageAccount' not found. Run the StorageAccount.ps1 infrastructure step first."
 }
 
+# Verify existing Log Analytics workspace exists (created by AppInsights.ps1)
+$existingLogs = Get-AzResourceOrNull "az monitor log-analytics workspace show --workspace-name $logAnalytics --resource-group $rg"
+if ($null -eq $existingLogs) {
+    throw "Log Analytics workspace '$logAnalytics' not found. Run the AppInsights.ps1 infrastructure step first."
+}
+
+# Verify existing Application Insights exists (created by AppInsights.ps1)
+# Use generic resource show instead of app-insights command to avoid extension issues
+$existingAppInsights = Get-AzResourceOrNull "az resource show --name $appInsights --resource-group $rg --resource-type Microsoft.Insights/components"
+if ($null -eq $existingAppInsights) {
+    throw "Application Insights '$appInsights' not found. Run the AppInsights.ps1 infrastructure step first."
+}
+
 # Get the Key Vault resource ID
 $kvResourceId = az keyvault show --name $keyVault --resource-group $rg --query id -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($kvResourceId)) {
@@ -83,6 +100,18 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($saResourceId)) {
     throw "Failed to retrieve Storage Account '$storageAccount' resource ID."
 }
 
+# Get the Log Analytics workspace resource ID
+$logsResourceId = az monitor log-analytics workspace show --workspace-name $logAnalytics --resource-group $rg --query id -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($logsResourceId)) {
+    throw "Failed to retrieve Log Analytics workspace '$logAnalytics' resource ID."
+}
+
+# Get the Application Insights resource ID
+$appInsightsResourceId = az resource show --name $appInsights --resource-group $rg --resource-type Microsoft.Insights/components --query id -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($appInsightsResourceId)) {
+    throw "Failed to retrieve Application Insights '$appInsights' resource ID."
+}
+
 if ($null -eq $existingWorkspace) {
     Write-Host "ML Workspace '$workspace' does not exist. Creating..."
 
@@ -92,13 +121,15 @@ if ($null -eq $existingWorkspace) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
-    # Create the workspace using existing Key Vault and Storage Account
+    # Create the workspace using existing Key Vault, Storage Account, Log Analytics, and App Insights
     az ml workspace create `
         --name $workspace `
         --resource-group $rg `
         --location $location `
         --key-vault $kvResourceId `
         --storage-account $saResourceId `
+        --application-insights $appInsightsResourceId `
+        --container-registry `
         --tags $script:TagArguments `
         --output none
 
@@ -106,13 +137,14 @@ if ($null -eq $existingWorkspace) {
         throw "Failed to create ML Workspace '$workspace'."
     }
 
-    Write-Host "Created ML Workspace '$workspace' using existing Key Vault '$keyVault' and Storage Account '$storageAccount'."
+    Write-Host "Created ML Workspace '$workspace' using existing Key Vault, Storage Account, Log Analytics, and App Insights."
 } else {
     Write-Host "ML Workspace '$workspace' already exists. Verifying configuration..."
 
     # Get current workspace properties
     $currentKvId = $existingWorkspace.keyVaultId
     $currentSaId = $existingWorkspace.storageAccountId
+    $currentAppInsightsId = $existingWorkspace.applicationInsightsId
 
     $needsUpdate = $false
 
@@ -126,6 +158,11 @@ if ($null -eq $existingWorkspace) {
         $needsUpdate = $true
     }
 
+    if ($currentAppInsightsId -ne $appInsightsResourceId) {
+        Write-Host "Application Insights mismatch: Expected $appInsightsResourceId, Got $currentAppInsightsId"
+        $needsUpdate = $true
+    }
+
     if ($needsUpdate) {
         Write-Host "Updating ML Workspace '$workspace' with correct configuration..."
         az ml workspace update `
@@ -133,6 +170,7 @@ if ($null -eq $existingWorkspace) {
             --resource-group $rg `
             --key-vault $kvResourceId `
             --storage-account $saResourceId `
+            --application-insights $appInsightsResourceId `
             --output none
 
         if ($LASTEXITCODE -ne 0) {
