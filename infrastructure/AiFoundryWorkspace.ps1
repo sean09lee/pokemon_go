@@ -156,9 +156,25 @@ Write-Host ""
 
 # Grant the workspace's managed identity access to the Key Vault
 Write-Host "Configuring Key Vault access for ML Workspace managed identity..."
-$workspacePrincipalId = az ml workspace show --name $workspace --resource-group $rg --query identityPrincipalId -o tsv
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($workspacePrincipalId)) {
-    throw "Failed to retrieve ML Workspace '$workspace' managed identity principal ID."
+
+# Retrieve full workspace details to get managed identity
+$workspaceDetails = az ml workspace show --name $workspace --resource-group $rg --output json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $null -eq $workspaceDetails) {
+    throw "Failed to retrieve ML Workspace '$workspace' details."
+}
+
+# The managed identity principal ID may be under different paths depending on ML SDK version
+# Try the most common paths
+$workspacePrincipalId = $null
+if ($null -ne $workspaceDetails.identity.principal_id) {
+    $workspacePrincipalId = $workspaceDetails.identity.principal_id
+} elseif ($null -ne $workspaceDetails.systemAssignedIdentity.principalId) {
+    $workspacePrincipalId = $workspaceDetails.systemAssignedIdentity.principalId
+}
+
+if ([string]::IsNullOrWhiteSpace($workspacePrincipalId)) {
+    Write-Host "DEBUG: Workspace details: $($workspaceDetails | ConvertTo-Json -Depth 10)"
+    throw "Failed to retrieve ML Workspace '$workspace' managed identity principal ID. Workspace may not have a system-assigned identity yet."
 }
 
 $keyVaultScope = az keyvault show --name $keyVault --resource-group $rg --query id -o tsv
