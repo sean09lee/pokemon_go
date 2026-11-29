@@ -59,9 +59,14 @@ function Ensure-ProviderRegistered {
 
 Ensure-ProviderRegistered -Namespace 'Microsoft.MachineLearningServices'
 
-# Soft-deleted ML Workspaces cannot be purged (hard deleted) directly - they must
-# first be recovered (restored) so the service can transition them out of the
-# soft-delete state before the purge (hard delete) operation is accepted.
+# Purges (hard deletes) a soft-deleted ML Workspace. There is sometimes a delay
+# between a workspace moving into the soft-delete state and the purge operation
+# being accepted (the previous "BadRequest: Soft-deleted workspace exists" error
+# was caused by that propagation delay, not by needing a restore first - purge
+# and restore are alternative actions, not a sequence). Errors are surfaced
+# instead of swallowed so real failures (bad parameters, missing extension,
+# permissions, etc.) are visible in the pipeline logs, and the purge is retried
+# a few times to ride out the propagation delay.
 function Remove-SoftDeletedMlWorkspace {
     param(
         [Parameter(Mandatory)]
@@ -71,11 +76,33 @@ function Remove-SoftDeletedMlWorkspace {
         [string]$ResourceGroup
     )
 
-    Write-Host "Recovering any soft-deleted workspace '$Name' before purge..."
-    az ml workspace restore --name $Name --resource-group $ResourceGroup 2>$null | Out-Null
+    $maxAttempts = 5
+    $delaySeconds = 15
 
-    Write-Host "Purging workspace '$Name'..."
-    az ml workspace purge --name $Name --resource-group $ResourceGroup --yes 2>$null | Out-Null
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        Write-Host "Purging soft-deleted workspace '$Name' (attempt $attempt of $maxAttempts)..."
+        $purgeOutput = az ml workspace purge --name $Name --resource-group $ResourceGroup --yes 2>&1
+        $purgeText = ($purgeOutput | Out-String)
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Purged soft-deleted workspace '$Name' (or none existed)."
+            return
+        }
+
+        if ($purgeText -match '(?i)could not be found|does not exist|ResourceNotFound|NotFound') {
+            Write-Host "No soft-deleted workspace '$Name' found to purge."
+            return
+        }
+
+        Write-Warning "Purge attempt $attempt for workspace '$Name' failed: $purgeText"
+
+        if ($attempt -lt $maxAttempts) {
+            Write-Host "Waiting $delaySeconds seconds before retrying purge (soft-delete state can take time to propagate)..."
+            Start-Sleep -Seconds $delaySeconds
+        }
+    }
+
+    throw "Failed to purge soft-deleted ML Workspace '$Name' after $maxAttempts attempts. See warnings above for the Azure CLI error details."
 }
 
 # Get or create the ML Workspace
@@ -140,7 +167,7 @@ if ($null -eq $existingWorkspace) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
-    # Recover then purge any soft-deleted workspace with the same name
+    # Purge any soft-deleted workspace with the same name
     Remove-SoftDeletedMlWorkspace -Name $workspace -ResourceGroup $rg
 
     # Create the workspace using existing Key Vault, Storage Account, Log Analytics, and App Insights
