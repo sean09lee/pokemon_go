@@ -60,6 +60,7 @@ function Get-InfraNames {
         LogAnalytics  = "$Environment-logs-teambuilder$unique"
         AppConfig     = "$Environment-config-teambuilder$unique"
         KeyVault      = "$Environment-kv-teambuilder$unique"
+        StorageAccount = "${Environment}stateambuilder$unique"
         SqlServer     = "$Environment-sql-teambuilder$unique"
         SqlDatabase   = "$Environment-db-teambuilder$unique"
         SqlFirewallRule = "$Environment-firewall-teambuilder$unique"

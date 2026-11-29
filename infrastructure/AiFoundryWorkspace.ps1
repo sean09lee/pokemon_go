@@ -4,7 +4,7 @@
 # is registered as an agent within a project in this workspace.
 #
 # Orchestrator workspace is always in dev environment (shared resource).
-# Uses existing Key Vault and Storage Account (created by KeyVault.ps1 and AppConfiguration.ps1).
+# Uses existing Key Vault and Storage Account (created by KeyVault.ps1 and StorageAccount.ps1).
 [CmdletBinding()]
 param()
 
@@ -19,8 +19,7 @@ $aiFoundryName = $names.AiFoundry
 $workspace = $names.AiProject
 $location = $names.Location
 $keyVault = $names.KeyVault
-$appConfig = $names.AppConfig
-$appInsights = $names.AppInsights
+$storageAccount = $names.StorageAccount
 
 Write-Host "Azure AI Foundry Workspace Setup"
 Write-Host "=================================="
@@ -28,7 +27,7 @@ Write-Host "Resource Group: $rg"
 Write-Host "AI Foundry Resource: $aiFoundryName"
 Write-Host "ML Workspace: $workspace"
 Write-Host "Key Vault (reusing): $keyVault"
-Write-Host "App Insights (reusing): $appInsights"
+Write-Host "Storage Account (reusing): $storageAccount"
 Write-Host "Location: $location"
 Write-Host ""
 
@@ -66,10 +65,10 @@ if ($null -eq $existingKv) {
     throw "Key Vault '$keyVault' not found. Run the KeyVault.ps1 infrastructure step first."
 }
 
-# Verify existing App Insights exists (created by AppInsights.ps1)
-$existingAppInsights = Get-AzResourceOrNull "az resource show --name $appInsights --resource-group $rg --resource-type Microsoft.Insights/components"
-if ($null -eq $existingAppInsights) {
-    throw "Application Insights '$appInsights' not found. Run the AppInsights.ps1 infrastructure step first."
+# Verify existing Storage Account exists (created by StorageAccount.ps1)
+$existingSa = Get-AzResourceOrNull "az storage account show --name $storageAccount --resource-group $rg"
+if ($null -eq $existingSa) {
+    throw "Storage Account '$storageAccount' not found. Run the StorageAccount.ps1 infrastructure step first."
 }
 
 # Get the Key Vault resource ID
@@ -78,10 +77,10 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($kvResourceId)) {
     throw "Failed to retrieve Key Vault '$keyVault' resource ID."
 }
 
-# Get the App Insights resource ID
-$aiResourceId = az resource show --name $appInsights --resource-group $rg --resource-type Microsoft.Insights/components --query id -o tsv
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($aiResourceId)) {
-    throw "Failed to retrieve Application Insights '$appInsights' resource ID."
+# Get the Storage Account resource ID
+$saResourceId = az storage account show --name $storageAccount --resource-group $rg --query id -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($saResourceId)) {
+    throw "Failed to retrieve Storage Account '$storageAccount' resource ID."
 }
 
 if ($null -eq $existingWorkspace) {
@@ -93,13 +92,13 @@ if ($null -eq $existingWorkspace) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
-    # Create the workspace using existing Key Vault and App Insights
+    # Create the workspace using existing Key Vault and Storage Account
     az ml workspace create `
         --name $workspace `
         --resource-group $rg `
         --location $location `
         --key-vault $kvResourceId `
-        --application-insights $aiResourceId `
+        --storage-account $saResourceId `
         --tags $script:TagArguments `
         --output none
 
@@ -107,13 +106,13 @@ if ($null -eq $existingWorkspace) {
         throw "Failed to create ML Workspace '$workspace'."
     }
 
-    Write-Host "Created ML Workspace '$workspace' using existing Key Vault '$keyVault' and App Insights '$appInsights'."
+    Write-Host "Created ML Workspace '$workspace' using existing Key Vault '$keyVault' and Storage Account '$storageAccount'."
 } else {
     Write-Host "ML Workspace '$workspace' already exists. Verifying configuration..."
 
     # Get current workspace properties
     $currentKvId = $existingWorkspace.keyVaultId
-    $currentAiId = $existingWorkspace.applicationInsightsId
+    $currentSaId = $existingWorkspace.storageAccountId
 
     $needsUpdate = $false
 
@@ -122,8 +121,8 @@ if ($null -eq $existingWorkspace) {
         $needsUpdate = $true
     }
 
-    if ($currentAiId -ne $aiResourceId) {
-        Write-Host "App Insights mismatch: Expected $aiResourceId, Got $currentAiId"
+    if ($currentSaId -ne $saResourceId) {
+        Write-Host "Storage Account mismatch: Expected $saResourceId, Got $currentSaId"
         $needsUpdate = $true
     }
 
@@ -133,7 +132,7 @@ if ($null -eq $existingWorkspace) {
             --name $workspace `
             --resource-group $rg `
             --key-vault $kvResourceId `
-            --application-insights $aiResourceId `
+            --storage-account $saResourceId `
             --output none
 
         if ($LASTEXITCODE -ne 0) {
@@ -155,6 +154,20 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($workspaceId)) {
 Write-Host "ML Workspace ID: $workspaceId"
 Write-Host ""
 
+# Grant the workspace's managed identity access to the Key Vault
+Write-Host "Configuring Key Vault access for ML Workspace managed identity..."
+$workspacePrincipalId = az ml workspace show --name $workspace --resource-group $rg --query identityPrincipalId -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($workspacePrincipalId)) {
+    throw "Failed to retrieve ML Workspace '$workspace' managed identity principal ID."
+}
+
+$keyVaultScope = az keyvault show --name $keyVault --resource-group $rg --query id -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($keyVaultScope)) {
+    throw "Failed to retrieve Key Vault '$keyVault' resource ID."
+}
+
+# Grant the workspace's managed identity Key Vault Secrets Officer role
+Ensure-RoleAssignment -Scope $keyVaultScope -RoleName 'Key Vault Secrets Officer' -AssigneeObjectId $workspacePrincipalId -PrincipalType 'ServicePrincipal' -AssigneeDisplayName "ML Workspace '$workspace'"
 
 Write-Host "Azure AI Foundry Workspace is ready."
 
