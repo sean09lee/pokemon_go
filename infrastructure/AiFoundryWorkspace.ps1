@@ -146,38 +146,50 @@ if ($null -eq $existingWorkspace) {
     $currentSaId = $existingWorkspace.storageAccountId
     $currentAppInsightsId = $existingWorkspace.applicationInsightsId
 
-    $needsUpdate = $false
+    $needsRecreate = $false
 
     if ($currentKvId -ne $kvResourceId) {
         Write-Host "Key Vault mismatch: Expected $kvResourceId, Got $currentKvId"
-        $needsUpdate = $true
+        $needsRecreate = $true
     }
 
     if ($currentSaId -ne $saResourceId) {
         Write-Host "Storage Account mismatch: Expected $saResourceId, Got $currentSaId"
-        $needsUpdate = $true
+        $needsRecreate = $true
     }
 
     if ($currentAppInsightsId -ne $appInsightsResourceId) {
         Write-Host "Application Insights mismatch: Expected $appInsightsResourceId, Got $currentAppInsightsId"
-        $needsUpdate = $true
+        $needsRecreate = $true
     }
 
-    if ($needsUpdate) {
-        Write-Host "Updating ML Workspace '$workspace' with correct configuration..."
-        az ml workspace update `
+    if ($needsRecreate) {
+        Write-Host "Configuration mismatch detected. Deleting ML Workspace '$workspace' for recreation with correct parameters..."
+        az ml workspace delete --name $workspace --resource-group $rg --yes | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to delete ML Workspace '$workspace'."
+        }
+
+        Write-Host "Waiting for workspace deletion to complete..."
+        Start-Sleep -Seconds 10
+
+        Write-Host "Recreating ML Workspace '$workspace' with correct configuration..."
+        az ml workspace create `
             --name $workspace `
             --resource-group $rg `
+            --location $location `
             --key-vault $kvResourceId `
             --storage-account $saResourceId `
             --application-insights $appInsightsResourceId `
+            --container-registry `
+            --tags $script:TagArguments `
             --output none
 
         if ($LASTEXITCODE -ne 0) {
-            throw "Failed to update ML Workspace '$workspace'."
+            throw "Failed to recreate ML Workspace '$workspace'."
         }
 
-        Write-Host "Updated ML Workspace '$workspace'."
+        Write-Host "Recreated ML Workspace '$workspace' with correct configuration."
     } else {
         Write-Host "ML Workspace '$workspace' configuration is correct."
     }
