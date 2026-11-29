@@ -59,6 +59,25 @@ function Ensure-ProviderRegistered {
 
 Ensure-ProviderRegistered -Namespace 'Microsoft.MachineLearningServices'
 
+# Soft-deleted ML Workspaces cannot be purged (hard deleted) directly - they must
+# first be recovered (restored) so the service can transition them out of the
+# soft-delete state before the purge (hard delete) operation is accepted.
+function Remove-SoftDeletedMlWorkspace {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [Parameter(Mandatory)]
+        [string]$ResourceGroup
+    )
+
+    Write-Host "Recovering any soft-deleted workspace '$Name' before purge..."
+    az ml workspace restore --name $Name --resource-group $ResourceGroup 2>$null | Out-Null
+
+    Write-Host "Purging workspace '$Name'..."
+    az ml workspace purge --name $Name --resource-group $ResourceGroup --yes 2>$null | Out-Null
+}
+
 # Get or create the ML Workspace
 Write-Host "Checking ML Workspace '$workspace'..."
 $existingWorkspace = Get-AzResourceOrNull "az ml workspace show --name $workspace --resource-group $rg"
@@ -121,9 +140,8 @@ if ($null -eq $existingWorkspace) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
-    # Purge any soft-deleted workspace with the same name
-    Write-Host "Purging any soft-deleted workspace..."
-    az ml workspace purge --name $workspace --resource-group $rg --yes 2>$null | Out-Null
+    # Recover then purge any soft-deleted workspace with the same name
+    Remove-SoftDeletedMlWorkspace -Name $workspace -ResourceGroup $rg
 
     # Create the workspace using existing Key Vault, Storage Account, Log Analytics, and App Insights
     az ml workspace create `
@@ -173,8 +191,7 @@ if ($null -eq $existingWorkspace) {
             throw "Failed to delete ML Workspace '$workspace'."
         }
 
-        Write-Host "Purging soft-deleted workspace..."
-        az ml workspace purge --name $workspace --resource-group $rg --yes 2>$null | Out-Null
+        Remove-SoftDeletedMlWorkspace -Name $workspace -ResourceGroup $rg
 
         Write-Host "Recreating ML Workspace '$workspace' with correct configuration..."
         az ml workspace create `
