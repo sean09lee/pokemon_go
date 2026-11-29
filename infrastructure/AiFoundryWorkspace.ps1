@@ -121,6 +121,11 @@ if ($null -eq $existingWorkspace) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
+    # Purge any soft-deleted workspace with the same name
+    Write-Host "Checking for soft-deleted workspace..."
+    az ml workspace purge --name $workspace --resource-group $rg --yes 2>$null | Out-Null
+    # Ignore errors if workspace doesn't exist in soft-delete state
+
     # Create the workspace using existing Key Vault, Storage Account, Log Analytics, and App Insights
     az ml workspace create `
         --name $workspace `
@@ -171,6 +176,13 @@ if ($null -eq $existingWorkspace) {
 
         Write-Host "Waiting for workspace deletion to complete..."
         Start-Sleep -Seconds 10
+
+        Write-Host "Purging soft-deleted workspace if it exists..."
+        az ml workspace purge --name $workspace --resource-group $rg --yes 2>$null | Out-Null
+        # Ignore error if workspace doesn't exist in soft-delete state
+
+        Write-Host "Waiting for purge to complete..."
+        Start-Sleep -Seconds 5
 
         Write-Host "Recreating ML Workspace '$workspace' with correct configuration..."
         az ml workspace create `
