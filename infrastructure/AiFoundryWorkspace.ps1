@@ -121,12 +121,9 @@ if ($null -eq $existingWorkspace) {
         throw "Azure AI Foundry resource '$aiFoundryName' not found. Run the AiFoundry.ps1 infrastructure step first."
     }
 
-    # Purge any soft-deleted workspace with the same name via REST API
-    Write-Host "Checking for soft-deleted workspace and purging if found..."
-    $subscriptionId = (az account show --query id -o tsv)
-    $restUri = "/subscriptions/$subscriptionId/resourceGroups/$rg/providers/Microsoft.MachineLearningServices/workspaces/$workspace/softDeletedWorkspaces/$workspace"
-    az rest --method DELETE --url "https://management.azure.com$restUri" --api-version 2024-01-01-preview 2>$null | Out-Null
-    # Ignore errors if workspace doesn't exist in soft-delete state
+    # Purge any soft-deleted workspace with the same name
+    Write-Host "Purging any soft-deleted workspace..."
+    az ml workspace purge --name $workspace --resource-group $rg --yes 2>$null | Out-Null
 
     # Create the workspace using existing Key Vault, Storage Account, Log Analytics, and App Insights
     az ml workspace create `
@@ -176,17 +173,8 @@ if ($null -eq $existingWorkspace) {
             throw "Failed to delete ML Workspace '$workspace'."
         }
 
-        Write-Host "Waiting for workspace deletion to complete..."
-        Start-Sleep -Seconds 10
-
-        Write-Host "Purging soft-deleted workspace via REST API..."
-        $subscriptionId = (az account show --query id -o tsv)
-        $restUri = "/subscriptions/$subscriptionId/resourceGroups/$rg/providers/Microsoft.MachineLearningServices/workspaces/$workspace/softDeletedWorkspaces/$workspace"
-        az rest --method DELETE --url "https://management.azure.com$restUri" --api-version 2024-01-01-preview 2>$null | Out-Null
-        # Ignore errors if workspace doesn't exist in soft-delete state
-
-        Write-Host "Waiting for purge to complete..."
-        Start-Sleep -Seconds 5
+        Write-Host "Purging soft-deleted workspace..."
+        az ml workspace purge --name $workspace --resource-group $rg --yes 2>$null | Out-Null
 
         Write-Host "Recreating ML Workspace '$workspace' with correct configuration..."
         az ml workspace create `
