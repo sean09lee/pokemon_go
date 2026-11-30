@@ -59,38 +59,64 @@ function Ensure-ProviderRegistered {
 
 Ensure-ProviderRegistered -Namespace 'Microsoft.MachineLearningServices'
 
-# Purges (hard deletes) a soft-deleted ML Workspace. There is sometimes a delay
-# between a workspace moving into the soft-delete state and the purge operation
-# being accepted (the previous "BadRequest: Soft-deleted workspace exists" error
-# was caused by that propagation delay, not by needing a restore first - purge
-# and restore are alternative actions, not a sequence). Errors are surfaced
-# instead of swallowed so real failures (bad parameters, missing extension,
-# permissions, etc.) are visible in the pipeline logs, and the purge is retried
-# a few times to ride out the propagation delay.
+# Purges (hard deletes) a soft-deleted ML Workspace.
+#
+# NOTE: "az ml workspace purge" does not exist in the installed 'ml' CLI
+# extension ("'purge' is misspelled or not recognized by the system"), so this
+# goes straight to the ARM REST API via "az rest" instead, which only needs
+# the built-in az CLI (no extension required). Soft-deleted workspaces are
+# tracked per-subscription/location (not per resource group), matching the
+# same deletedXxx pattern used by Key Vault/Cognitive Services: GET the
+# deletedWorkspaces item to see if one exists, DELETE it to purge (hard
+# delete) it. There is sometimes a delay between a workspace moving into the
+# soft-delete state and the purge being accepted, so the DELETE is retried a
+# few times, and real failures are surfaced instead of swallowed.
 function Remove-SoftDeletedMlWorkspace {
     param(
         [Parameter(Mandatory)]
         [string]$Name,
 
         [Parameter(Mandatory)]
-        [string]$ResourceGroup
+        [string]$Location
     )
+
+    $subscriptionId = az account show --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($subscriptionId)) {
+        throw "Failed to resolve the current subscription id via 'az account show'."
+    }
+
+    $apiVersion = '2024-10-01'
+    $deletedWorkspaceUrl = "https://management.azure.com/subscriptions/$subscriptionId/providers/Microsoft.MachineLearningServices/locations/$Location/deletedWorkspaces/$Name?api-version=$apiVersion"
+
+    Write-Host "Checking for soft-deleted workspace '$Name' in location '$Location'..."
+    $getOutput = az rest --method get --url $deletedWorkspaceUrl 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $getText = ($getOutput | Out-String)
+        if ($getText -match '(?i)NotFound|could not be found|does not exist') {
+            Write-Host "No soft-deleted workspace '$Name' found."
+            return
+        }
+
+        Write-Warning "Could not determine soft-delete state for workspace '$Name': $getText"
+        return
+    }
+
+    Write-Host "Soft-deleted workspace '$Name' found. Purging (hard delete) via REST API..."
 
     $maxAttempts = 5
     $delaySeconds = 15
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
-        Write-Host "Purging soft-deleted workspace '$Name' (attempt $attempt of $maxAttempts)..."
-        $purgeOutput = az ml workspace purge --name $Name --resource-group $ResourceGroup --yes 2>&1
-        $purgeText = ($purgeOutput | Out-String)
+        $purgeOutput = az rest --method delete --url $deletedWorkspaceUrl 2>&1
 
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "Purged soft-deleted workspace '$Name' (or none existed)."
+            Write-Host "Purged soft-deleted workspace '$Name'."
             return
         }
 
-        if ($purgeText -match '(?i)could not be found|does not exist|ResourceNotFound|NotFound') {
-            Write-Host "No soft-deleted workspace '$Name' found to purge."
+        $purgeText = ($purgeOutput | Out-String)
+        if ($purgeText -match '(?i)NotFound|could not be found|does not exist') {
+            Write-Host "Soft-deleted workspace '$Name' no longer exists."
             return
         }
 
@@ -102,7 +128,7 @@ function Remove-SoftDeletedMlWorkspace {
         }
     }
 
-    throw "Failed to purge soft-deleted ML Workspace '$Name' after $maxAttempts attempts. See warnings above for the Azure CLI error details."
+    throw "Failed to purge soft-deleted ML Workspace '$Name' after $maxAttempts attempts via REST API. See warnings above for details."
 }
 
 # Get or create the ML Workspace
@@ -168,7 +194,7 @@ if ($null -eq $existingWorkspace) {
     }
 
     # Purge any soft-deleted workspace with the same name
-    Remove-SoftDeletedMlWorkspace -Name $workspace -ResourceGroup $rg
+    Remove-SoftDeletedMlWorkspace -Name $workspace -Location $location
 
     # Create the workspace using existing Key Vault, Storage Account, Log Analytics, and App Insights
     az ml workspace create `
@@ -218,7 +244,7 @@ if ($null -eq $existingWorkspace) {
             throw "Failed to delete ML Workspace '$workspace'."
         }
 
-        Remove-SoftDeletedMlWorkspace -Name $workspace -ResourceGroup $rg
+        Remove-SoftDeletedMlWorkspace -Name $workspace -Location $location
 
         Write-Host "Recreating ML Workspace '$workspace' with correct configuration..."
         az ml workspace create `
