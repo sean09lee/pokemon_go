@@ -114,14 +114,13 @@ stages:
               inlineScript: |
                 $ErrorActionPreference = 'Stop'
                 . "$(Build.SourcesDirectory)/infrastructure/_common.ps1"
-                # Orchestrator always deploys to dev Foundry workspace (shared resource)
-                $names = Get-InfraNames -Environment 'dev'
+                $names = Get-InfraNames -Environment '${{ parameters.environment }}'
                 $buildId = '$(resources.pipeline.build.runID)'
                 if ($buildId -notmatch '^\d+$') { throw 'Unable to resolve the source build ID.' }
 
                 $registryServer = az acr show --name $names.Registry --resource-group $names.ResourceGroup --query loginServer -o tsv
                 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryServer)) {
-                    throw 'Container registry not found. Run infrastructure for dev environment first.'
+                    throw 'Container registry not found. Run infrastructure for this environment first.'
                 }
 
                 $sourceImage = "teambuilder-orchestrator:$buildId"
@@ -139,22 +138,10 @@ stages:
                 docker image push $image
                 if ($LASTEXITCODE -ne 0) { throw 'Failed to push the orchestrator image.' }
 
-                $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
-                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
-                    throw 'Failed to resolve the App Configuration connection string.'
-                }
-                Write-Host "##vso[task.setsecret]$connectionString"
-                $label = '${{ parameters.environment }}'.ToLowerInvariant()
+                $digest = az acr repository show --name $names.Registry --image "teambuilder-orchestrator:$buildId" --query digest -o tsv
+                if ($LASTEXITCODE -ne 0 -or $digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Failed to resolve the pushed image digest.' }
+                $immutableImage = "$registryServer/teambuilder-orchestrator@$digest"
 
-                Write-Host "##[group]Orchestrator Deployment"
-                Write-Host "Image URI: $image"
-                Write-Host "Resource Group: $($names.ResourceGroup)"
-                Write-Host "Registry: $($names.Registry)"
-                Write-Host "##[endgroup]"
-
-                # Call infrastructure script to configure Foundry deployment
-                & "$(Build.SourcesDirectory)/infrastructure/OrchestratorFoundry.ps1" -ImageUri $image -ConnectionString $connectionString -Label $label -Environment '${{ parameters.environment }}'
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure orchestrator in Foundry.' }
-
-                Write-Host "Orchestrator deployed to Foundry: $image"
+                & "$(Build.SourcesDirectory)/infrastructure/FoundryHostedAgent.ps1" -ImageUri $immutableImage -Environment '${{ parameters.environment }}'
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to deploy orchestrator to Foundry.' }
 

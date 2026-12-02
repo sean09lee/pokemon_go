@@ -5,9 +5,9 @@ RUN dotnet publish TeamBuilder.Orchestrator/TeamBuilder.Orchestrator.csproj --co
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
 WORKDIR /app
-ENV ASPNETCORE_HTTP_PORTS=8080 \
+ENV ASPNETCORE_HTTP_PORTS=8088 \
     ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
 COPY --from=build /app/publish .
 USER $APP_UID
-EXPOSE 8080
+EXPOSE 8088
 ENTRYPOINT ["dotnet", "TeamBuilder.Orchestrator.dll"]

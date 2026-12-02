@@ -45,6 +45,6 @@ public class OrchestratorService(
             return await _devAgent.ImplementFeatureAsync(query);
         }
 
-        throw new ArgumentException($"Unknown agent: {agentName}");
+        throw new UnknownAgentException(agentName);
     }
 }

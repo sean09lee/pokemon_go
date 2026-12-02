@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Azure.AI.AgentServer.Invocations" Version="1.0.0-beta.8" />
     <PackageReference Include="Microsoft.Agents.AI" Version="1.5.0" />
     <PackageReference Include="Microsoft.Agents.AI.Foundry" Version="1.5.0" />
     <PackageReference Include="OllamaSharp" Version="5.5.2" />

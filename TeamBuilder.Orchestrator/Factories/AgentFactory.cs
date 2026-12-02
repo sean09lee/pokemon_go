@@ -1,3 +1,6 @@
+using Azure.AI.Extensions.OpenAI;
+using Azure.AI.Projects;
+using Azure.Identity;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
@@ -11,18 +14,32 @@ public sealed class AgentFactory
 
     public AgentFactory(IConfiguration configuration)
     {
+        var foundryEndpoint = configuration["FOUNDRY_PROJECT_ENDPOINT"];
+        var foundryModel = configuration["Foundry:ModelDeployment"];
+        if (!string.IsNullOrWhiteSpace(foundryEndpoint) || !string.IsNullOrWhiteSpace(foundryModel))
+        {
+            if (string.IsNullOrWhiteSpace(foundryEndpoint) || string.IsNullOrWhiteSpace(foundryModel))
+            {
+                throw new InvalidOperationException("Configure FOUNDRY_PROJECT_ENDPOINT and Foundry:ModelDeployment together.");
+            }
+
+            var project = new AIProjectClient(new Uri(foundryEndpoint), new DefaultAzureCredential());
+#pragma warning disable MAAI001
+            _model = project.ProjectOpenAIClient.GetProjectResponsesClient()
+                .AsIChatClientWithStoredOutputDisabled(foundryModel);
+#pragma warning restore MAAI001
+            return;
+        }
+
         var endpoint = configuration[ConfigurationConstants.OllamaEndpoint];
         var modelName = configuration[ConfigurationConstants.OllamaModel];
 
-        if (string.IsNullOrWhiteSpace(endpoint) ||
-            string.IsNullOrWhiteSpace(modelName))
+        if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(modelName))
         {
             throw new InvalidOperationException("Configure Ollama:Endpoint and Ollama:Model.");
         }
 
-        _model = new OllamaApiClient(
-            new Uri(endpoint),
-            modelName);
+        _model = new OllamaApiClient(new Uri(endpoint), modelName);
     }
 
     public AIAgent CreateQAAgent() =>

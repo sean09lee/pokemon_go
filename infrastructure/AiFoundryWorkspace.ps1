@@ -79,7 +79,11 @@ function Remove-SoftDeletedMlWorkspace {
     $headers = @{ Authorization = "Bearer $token" }
     Write-Warning "Permanently deleting soft-deleted ML Workspace '$workspace' and its retained workspace data."
     $response = Invoke-WebRequest -Method Delete -Uri $purgeUri -Headers $headers -SkipHttpErrorCheck
-    if ($response.StatusCode -notin @(200, 202, 204)) {
+    Write-Host "Workspace purge request returned HTTP $($response.StatusCode)."
+    if ($response.StatusCode -eq 204) {
+        throw "Azure returned HTTP 204 (workspace resource not found); purge of soft-deleted ML Workspace '$workspace' could not be confirmed."
+    }
+    if ($response.StatusCode -notin @(200, 202)) {
         throw "Failed to purge ML Workspace '$workspace' (HTTP $($response.StatusCode)): $($response.Content)"
     }
     if ($response.StatusCode -ne 202) { return }
@@ -200,6 +204,9 @@ if ($null -eq $existingWorkspace) {
     if ($creation.ExitCode -ne 0 -and $creation.Output -match 'Soft-deleted workspace exists') {
         Remove-SoftDeletedMlWorkspace
         $creation = New-MlWorkspace
+        if ($creation.ExitCode -ne 0 -and $creation.Output -match 'Soft-deleted workspace exists') {
+            throw "ML Workspace '$workspace' is still blocked by a soft-deleted workspace after the purge request."
+        }
     }
     if ($creation.ExitCode -ne 0) {
         throw "Failed to create ML Workspace '$workspace'. See Azure CLI output above."

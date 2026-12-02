@@ -68,6 +68,10 @@ function Get-InfraNames {
         AiFoundry     = "$Environment-ai-teambuilder$unique"
         AiDeployment  = "$Environment-model-teambuilder$unique"
         AiProject     = "$Environment-mlws-teambuilder$unique"
+        HostedFoundry = "$Environment-agents-teambuilder$unique"
+        HostedProject = "teambuilder-project-$Environment"
+        HostedModel   = 'orchestrator-model'
+        HostedLocation = 'westus3'
     }
 }
 

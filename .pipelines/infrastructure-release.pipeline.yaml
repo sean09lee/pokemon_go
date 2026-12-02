@@ -134,21 +134,12 @@ stages:
               failOnStandardError: false
 
           - task: AzureCLI@2
-            displayName: 'Foundry Workspace'
+            displayName: 'Hosted Foundry project'
             inputs:
               azureSubscription: '$(azureSubscription)'
               scriptType: 'pscore'
               scriptLocation: 'scriptPath'
-              scriptPath: '$(scriptFolder)/AiFoundryWorkspace.ps1'
-              failOnStandardError: false
-
-          - task: AzureCLI@2
-            displayName: 'Foundry Project'
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              scriptType: 'pscore'
-              scriptLocation: 'scriptPath'
-              scriptPath: '$(scriptFolder)/FoundryProject.ps1'
+              scriptPath: '$(scriptFolder)/FoundryHostedProject.ps1'
               arguments: '-Environment ${{ parameters.environment }}'
               failOnStandardError: false
 
