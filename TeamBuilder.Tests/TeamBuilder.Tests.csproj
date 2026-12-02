@@ -27,6 +27,7 @@
   <ItemGroup>
     <ProjectReference Include="..\TeamBuilder.Services\TeamBuilder.Services.csproj" />
     <ProjectReference Include="..\TeamBuilder.Data\TeamBuilder.Data.csproj" />
+    <ProjectReference Include="..\TeamBuilder.Orchestrator\TeamBuilder.Orchestrator.csproj" />
   </ItemGroup>
 
 </Project>

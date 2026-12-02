@@ -102,6 +102,16 @@ stages:
               ADMIN_GROUP_OBJECT_ID: $(adminGroupObjectId)
 
           - task: AzureCLI@2
+            displayName: 'Storage Account'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/StorageAccount.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+
+          - task: AzureCLI@2
             displayName: 'SQL Database'
             inputs:
               azureSubscription: '$(azureSubscription)'
@@ -122,3 +132,14 @@ stages:
               scriptPath: '$(scriptFolder)/AiFoundry.ps1'
               arguments: '-Environment ${{ parameters.environment }}'
               failOnStandardError: false
+
+          - task: AzureCLI@2
+            displayName: 'Hosted Foundry project'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/FoundryHostedProject.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+
