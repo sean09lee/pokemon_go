@@ -9,5 +9,6 @@
 infrastructure
 **/*.user
 **/appsettings.Development.json
+TeamBuilder.Orchestrator/appsettings.json
 **/Properties/PublishProfiles
 **/node_modules
