@@ -34,6 +34,7 @@ resources:
 variables:
   azureSubscription: 'teambuilder_connection'
   artifactName: 'teambuilder'
+  orchestratorArtifactName: 'orchestrator'
 
 stages:
 - stage: Deploy_${{ parameters.environment }}
@@ -50,7 +51,7 @@ stages:
           - download: build
             artifact: '$(artifactName)'
           - task: AzureCLI@2
-            displayName: 'Push and deploy Linux container'
+            displayName: 'Deploy Web App'
             inputs:
               azureSubscription: '$(azureSubscription)'
               scriptType: 'pscore'
@@ -91,3 +92,56 @@ stages:
                 az webapp restart --name $names.WebApp --resource-group $names.ResourceGroup --output none
                 if ($LASTEXITCODE -ne 0) { throw 'Failed to restart the container app.' }
                 Write-Host "Deployed $image to https://$($names.WebApp).azurewebsites.net"
+
+  - deployment: DeployOrchestrator
+    displayName: 'Deploy Foundry Orchestrator'
+    dependsOn: DeployWebApp
+    environment: '${{ parameters.environment }}'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+          - download: build
+            artifact: '$(orchestratorArtifactName)'
+
+          - task: AzureCLI@2
+            displayName: 'Push orchestrator and deploy to Foundry'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                $ErrorActionPreference = 'Stop'
+                . "$(Build.SourcesDirectory)/infrastructure/_common.ps1"
+                $names = Get-InfraNames -Environment '${{ parameters.environment }}'
+                $buildId = '$(resources.pipeline.build.runID)'
+                if ($buildId -notmatch '^\d+$') { throw 'Unable to resolve the source build ID.' }
+
+                $registryServer = az acr show --name $names.Registry --resource-group $names.ResourceGroup --query loginServer -o tsv
+                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryServer)) {
+                    throw 'Container registry not found. Run infrastructure for this environment first.'
+                }
+
+                $sourceImage = "teambuilder-orchestrator:$buildId"
+                $image = "$registryServer/teambuilder-orchestrator:$buildId"
+
+                docker image load --input '$(Pipeline.Workspace)/build/$(orchestratorArtifactName)/orchestrator-image.tar'
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to load the orchestrator container artifact.' }
+
+                docker image tag $sourceImage $image
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to tag the orchestrator image.' }
+
+                az acr login --name $names.Registry --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to authenticate to the container registry.' }
+
+                docker image push $image
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to push the orchestrator image.' }
+
+                $digest = az acr repository show --name $names.Registry --image "teambuilder-orchestrator:$buildId" --query digest -o tsv
+                if ($LASTEXITCODE -ne 0 -or $digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Failed to resolve the pushed image digest.' }
+                $immutableImage = "$registryServer/teambuilder-orchestrator@$digest"
+
+                & "$(Build.SourcesDirectory)/infrastructure/FoundryHostedAgent.ps1" -ImageUri $immutableImage -Environment '${{ parameters.environment }}'
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to deploy orchestrator to Foundry.' }
+

@@ -60,12 +60,18 @@ function Get-InfraNames {
         LogAnalytics  = "$Environment-logs-teambuilder$unique"
         AppConfig     = "$Environment-config-teambuilder$unique"
         KeyVault      = "$Environment-kv-teambuilder$unique"
+        StorageAccount = "${Environment}stateambuilder$unique"
         SqlServer     = "$Environment-sql-teambuilder$unique"
         SqlDatabase   = "$Environment-db-teambuilder$unique"
         SqlFirewallRule = "$Environment-firewall-teambuilder$unique"
         SqlAdminUser  = 'teambuilderadmin'
         AiFoundry     = "$Environment-ai-teambuilder$unique"
         AiDeployment  = "$Environment-model-teambuilder$unique"
+        AiProject     = "$Environment-mlws-teambuilder$unique"
+        HostedFoundry = "$Environment-agents-teambuilder$unique"
+        HostedProject = "teambuilder-project-$Environment"
+        HostedModel   = 'orchestrator-model'
+        HostedLocation = 'westus3'
     }
 }
 
@@ -177,3 +183,4 @@ function Get-WebAppPrincipalId {
 
     return $principalId
 }
+
