@@ -125,11 +125,16 @@ try {
         -not ($global:ContainerTestCommands | Where-Object { $_ -match 'properties.acrUseManagedIdentityCreds=true' })) {
         throw 'Linux hosting creation did not configure the plan, registry, or managed-identity image pulls.'
     }
-    $devCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create ' }
+    $devCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name dev-web-teambuilder24bc ' } | Select-Object -First 1
     if ($devCreation -notmatch '--plan (?<PlanId>\S+)') { throw 'Dev app did not receive a full shared plan ID.' }
     $sharedPlanId = $Matches.PlanId
     if ($sharedPlanId -notmatch '/resourceGroups/shared-rg-teambuilder24bc/providers/Microsoft.Web/serverfarms/shared-plan-teambuilder24bc$') {
         throw 'Dev app is not using the shared hosting resource group.'
+    }
+    $devOrchestratorCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name shared-orchestrator-teambuilder24bc ' } | Select-Object -First 1
+    if ($null -eq $devOrchestratorCreation) { throw 'The shared orchestrator app was not created alongside the web app.' }
+    if ($devOrchestratorCreation -notmatch '--resource-group shared-rg-teambuilder24bc ') {
+        throw 'The orchestrator app is not hosted in the shared plan resource group.'
     }
     $global:ContainerTestCommands.Clear()
     $global:ContainerTestExisting = $true
@@ -142,7 +147,7 @@ try {
     $global:ContainerTestCommands.Clear()
     $global:ContainerTestAppsExist = $false
     & "$repoRoot/infrastructure/AppService.ps1" -Environment prod
-    $prodCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create ' }
+    $prodCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name prod-web-teambuilder24bc ' } | Select-Object -First 1
     if ($prodCreation -notmatch '--plan (?<PlanId>\S+)' -or $Matches.PlanId -ne $sharedPlanId -or
         $prodCreation -notmatch '--resource-group prod-rg-teambuilder24bc ' -or
         ($global:ContainerTestCommands | Where-Object { $_ -match '^appservice plan create ' })) {

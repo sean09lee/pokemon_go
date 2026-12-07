@@ -7,6 +7,9 @@
 # infrastructure pipeline created, including the unique suffix.
 # Prerequisite: an Azure Resource Manager service connection named
 # 'teambuilder-connection' must exist in the Azure DevOps project settings.
+# Prerequisite: pipeline variables 'OLLAMA_ENDPOINT' (e.g. a VPN/tunnel address
+# reaching a self-hosted Ollama instance) and 'OLLAMA_MODEL' must be defined for
+# the orchestrator, which calls Ollama directly instead of Azure AI Foundry.
 parameters:
 - name: environment
   displayName: 'Environment'
@@ -94,7 +97,7 @@ stages:
                 Write-Host "Deployed $image to https://$($names.WebApp).azurewebsites.net"
 
   - deployment: DeployOrchestrator
-    displayName: 'Deploy Foundry Orchestrator'
+    displayName: 'Deploy Orchestrator'
     dependsOn: DeployWebApp
     environment: '${{ parameters.environment }}'
     strategy:
@@ -106,7 +109,7 @@ stages:
             artifact: '$(orchestratorArtifactName)'
 
           - task: AzureCLI@2
-            displayName: 'Push orchestrator and deploy to Foundry'
+            displayName: 'Push orchestrator and deploy web app'
             inputs:
               azureSubscription: '$(azureSubscription)'
               scriptType: 'pscore'
@@ -138,10 +141,33 @@ stages:
                 docker image push $image
                 if ($LASTEXITCODE -ne 0) { throw 'Failed to push the orchestrator image.' }
 
-                $digest = az acr repository show --name $names.Registry --image "teambuilder-orchestrator:$buildId" --query digest -o tsv
-                if ($LASTEXITCODE -ne 0 -or $digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Failed to resolve the pushed image digest.' }
-                $immutableImage = "$registryServer/teambuilder-orchestrator@$digest"
+                $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
+                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
+                    throw 'Failed to resolve the App Configuration connection string.'
+                }
+                Write-Host "##vso[task.setsecret]$connectionString"
+                $label = '${{ parameters.environment }}'.ToLowerInvariant()
 
-                & "$(Build.SourcesDirectory)/infrastructure/FoundryHostedAgent.ps1" -ImageUri $immutableImage -Environment '${{ parameters.environment }}'
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to deploy orchestrator to Foundry.' }
+                # The orchestrator is a plain web app that calls a self-hosted Ollama
+                # endpoint instead of Azure AI Foundry's hosted agent/model. Do not set
+                # FOUNDRY_PROJECT_ENDPOINT or Foundry__ModelDeployment here - AgentFactory
+                # falls back to Ollama only when both are unset. Supply the reachable
+                # Ollama endpoint (e.g. a VPN/tunnel address to the host running Ollama)
+                # and model name via the OLLAMA_ENDPOINT / OLLAMA_MODEL pipeline variables.
+                # The orchestrator web app is a single shared resource hosted in the shared
+                # plan resource group (OrchestratorWebApp/PlanResourceGroup), not per
+                # environment; whichever environment's release runs last redeploys it.
+                if ([string]::IsNullOrWhiteSpace('$(OLLAMA_ENDPOINT)') -or [string]::IsNullOrWhiteSpace('$(OLLAMA_MODEL)')) {
+                    throw 'Define the OLLAMA_ENDPOINT and OLLAMA_MODEL pipeline variables before deploying the orchestrator.'
+                }
+
+                az webapp config appsettings delete --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --setting-names WEBSITE_RUN_FROM_PACKAGE WEBSITE_RUN_FROM_ZIP --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to clear obsolete ZIP deployment settings.' }
+                az webapp config appsettings set --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --settings "ConnectionStrings__AppConfiguration=$connectionString" "ConnectionStrings__Label=$label" "Ollama__Endpoint=$(OLLAMA_ENDPOINT)" "Ollama__Model=$(OLLAMA_MODEL)" WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the orchestrator application environment.' }
+                az webapp config container set --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --container-image-name $image --container-registry-url "https://$registryServer" --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the orchestrator container image.' }
+                az webapp restart --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to restart the orchestrator container app.' }
+                Write-Host "Deployed $image to https://$($names.OrchestratorWebApp).azurewebsites.net"
 

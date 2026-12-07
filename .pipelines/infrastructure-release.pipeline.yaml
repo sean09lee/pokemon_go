@@ -122,24 +122,3 @@ stages:
               failOnStandardError: false
             env:
               SQL_ADMIN_PASSWORD: $(sqlAdminPassword)
-
-          - task: AzureCLI@2
-            displayName: 'Azure AI Foundry'
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              scriptType: 'pscore'
-              scriptLocation: 'scriptPath'
-              scriptPath: '$(scriptFolder)/AiFoundry.ps1'
-              arguments: '-Environment ${{ parameters.environment }}'
-              failOnStandardError: false
-
-          - task: AzureCLI@2
-            displayName: 'Hosted Foundry project'
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              scriptType: 'pscore'
-              scriptLocation: 'scriptPath'
-              scriptPath: '$(scriptFolder)/FoundryHostedProject.ps1'
-              arguments: '-Environment ${{ parameters.environment }}'
-              failOnStandardError: false
-

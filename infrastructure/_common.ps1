@@ -55,6 +55,7 @@ function Get-InfraNames {
         PlanResourceGroup = "shared-rg-teambuilder$unique"
         Plan          = "shared-plan-teambuilder$unique"
         WebApp        = "$Environment-web-teambuilder$unique"
+        OrchestratorWebApp = "shared-orchestrator-teambuilder$unique"
         Registry      = "${Environment}acrteambuilder$unique"
         AppInsights   = "$Environment-insights-teambuilder$unique"
         LogAnalytics  = "$Environment-logs-teambuilder$unique"

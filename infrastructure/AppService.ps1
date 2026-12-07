@@ -14,6 +14,7 @@ $rg = $names.ResourceGroup
 $planRg = $names.PlanResourceGroup
 $plan = $names.Plan
 $webApp = $names.WebApp
+$orchestratorWebApp = $names.OrchestratorWebApp
 $registry = $names.Registry
 
 # Hardcoded desired state
@@ -24,7 +25,8 @@ $desiredMinTls = '1.2'
 Write-Host "Checking App Service plan '$plan'..."
 $existingPlan = Get-AzResourceOrNull "az appservice plan show --name $plan --resource-group $planRg"
 $existingApp = Get-AzResourceOrNull "az webapp show --name $webApp --resource-group $rg"
-foreach ($resource in @(@{ Name = $plan; Value = $existingPlan }, @{ Name = $webApp; Value = $existingApp })) {
+$existingOrchestratorApp = Get-AzResourceOrNull "az webapp show --name $orchestratorWebApp --resource-group $planRg"
+foreach ($resource in @(@{ Name = $plan; Value = $existingPlan }, @{ Name = $webApp; Value = $existingApp }, @{ Name = $orchestratorWebApp; Value = $existingOrchestratorApp })) {
     if ($null -eq $resource.Value) { continue }
     if ($resource.Value.reserved -eq $true -or $resource.Value.kind -match '(^|,)\s*linux\s*(,|$)') { continue }
     if ($resource.Value.reserved -eq $false) {
@@ -96,38 +98,47 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($planId)) {
     throw "Failed to resolve shared plan '$plan'."
 }
 
+function Ensure-WebApp {
+    param(
+        [Parameter(Mandatory)]
+        [string]$WebApp,
+
+        [Parameter(Mandatory)]
+        [string]$ResourceGroup
+    )
+
 # --- Web app ---
-Write-Host "Checking web app '$webApp'..."
-$existingApp = Get-AzResourceOrNull "az webapp show --name $webApp --resource-group $rg"
+Write-Host "Checking web app '$WebApp'..."
+$existingApp = Get-AzResourceOrNull "az webapp show --name $WebApp --resource-group $ResourceGroup"
 
 if ($null -eq $existingApp) {
-    Write-Host "Web app '$webApp' does not exist. Creating..."
+    Write-Host "Web app '$WebApp' does not exist. Creating..."
 
-    az webapp create --name $webApp --resource-group $rg --plan $planId --deployment-container-image-name mcr.microsoft.com/dotnet/samples:aspnetapp --https-only true --tags $script:TagArguments | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Failed to create web app '$webApp'." }
-    az webapp config set --name $webApp --resource-group $rg --min-tls-version $desiredMinTls | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Failed to configure web app '$webApp'." }
-    Write-Host "Created web app '$webApp'."
+    az webapp create --name $WebApp --resource-group $ResourceGroup --plan $planId --deployment-container-image-name mcr.microsoft.com/dotnet/samples:aspnetapp --https-only true --tags $script:TagArguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to create web app '$WebApp'." }
+    az webapp config set --name $WebApp --resource-group $ResourceGroup --min-tls-version $desiredMinTls | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to configure web app '$WebApp'." }
+    Write-Host "Created web app '$WebApp'."
 }
 else {
-    Write-Host "Web app '$webApp' exists. Comparing properties..."
+    Write-Host "Web app '$WebApp' exists. Comparing properties..."
 
     $currentPlanId = $existingApp.appServicePlanId
     if ([string]::IsNullOrWhiteSpace($currentPlanId)) { $currentPlanId = $existingApp.serverFarmId }
     if ($currentPlanId -ine $planId) {
-        throw "Web app '$webApp' is not attached to shared plan '$plan'. Explicitly migrate or recreate this app on the shared plan before rerunning. Retire unused environment-specific plans separately to avoid ongoing charges."
+        throw "Web app '$WebApp' is not attached to shared plan '$plan'. Explicitly migrate or recreate this app on the shared plan before rerunning. Retire unused environment-specific plans separately to avoid ongoing charges."
     }
 
     if ($existingApp.httpsOnly -ne $true) {
         Write-Host "HTTPS-only drift detected. Enabling..."
-        az webapp update --name $webApp --resource-group $rg --set httpsOnly=true | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Failed to enable HTTPS-only on '$webApp'." }
+        az webapp update --name $WebApp --resource-group $ResourceGroup --set httpsOnly=true | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Failed to enable HTTPS-only on '$WebApp'." }
     }
 
-    $config = az webapp config show --name $webApp --resource-group $rg | ConvertFrom-Json
+    $config = az webapp config show --name $WebApp --resource-group $ResourceGroup | ConvertFrom-Json
     $needsConfigUpdate = $false
     if ($config.linuxFxVersion -notlike 'DOCKER|*') {
-        throw "Web app '$webApp' is not configured for a container. Review its hosting configuration before deploying."
+        throw "Web app '$WebApp' is not configured for a container. Review its hosting configuration before deploying."
     }
     if ($config.minTlsVersion -ne $desiredMinTls) {
         Write-Host "Minimum TLS drift detected ('$($config.minTlsVersion)' vs '$desiredMinTls')."
@@ -135,43 +146,48 @@ else {
     }
 
     if ($needsConfigUpdate) {
-        az webapp config set --name $webApp --resource-group $rg --min-tls-version $desiredMinTls | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Failed to update config on web app '$webApp'." }
-        Write-Host "Updated web app '$webApp' configuration."
+        az webapp config set --name $WebApp --resource-group $ResourceGroup --min-tls-version $desiredMinTls | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Failed to update config on web app '$WebApp'." }
+        Write-Host "Updated web app '$WebApp' configuration."
     }
     else {
-        Write-Host "No drift detected on web app '$webApp'."
+        Write-Host "No drift detected on web app '$WebApp'."
     }
 }
 
 # --- System-assigned managed identity ---
 # Grants the web app its own Entra identity so Key Vault/App Configuration RBAC roles
 # can be scoped to the app itself rather than relying on connection strings/secrets.
-Write-Host "Checking system-assigned managed identity on web app '$webApp'..."
-$identity = az webapp identity show --name $webApp --resource-group $rg | ConvertFrom-Json
+Write-Host "Checking system-assigned managed identity on web app '$WebApp'..."
+$identity = az webapp identity show --name $WebApp --resource-group $ResourceGroup | ConvertFrom-Json
 if ($null -eq $identity -or [string]::IsNullOrWhiteSpace($identity.principalId)) {
-    Write-Host "Assigning system-assigned managed identity to web app '$webApp'..."
-    az webapp identity assign --name $webApp --resource-group $rg | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Failed to assign managed identity to web app '$webApp'." }
-    Write-Host "Assigned system-assigned managed identity to web app '$webApp'."
+    Write-Host "Assigning system-assigned managed identity to web app '$WebApp'..."
+    az webapp identity assign --name $WebApp --resource-group $ResourceGroup | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to assign managed identity to web app '$WebApp'." }
+    Write-Host "Assigned system-assigned managed identity to web app '$WebApp'."
 }
 else {
-    Write-Host "Web app '$webApp' already has a system-assigned managed identity."
+    Write-Host "Web app '$WebApp' already has a system-assigned managed identity."
 }
 
-$principalId = Get-WebAppPrincipalId -WebAppName $webApp -ResourceGroup $rg
-if ([string]::IsNullOrWhiteSpace($principalId)) { throw "Managed identity for '$webApp' is unavailable." }
+$principalId = Get-WebAppPrincipalId -WebAppName $WebApp -ResourceGroup $ResourceGroup
+if ([string]::IsNullOrWhiteSpace($principalId)) { throw "Managed identity for '$WebApp' is unavailable." }
 $registryId = az acr show --name $registry --resource-group $rg --query id -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryId)) { throw "Failed to resolve registry '$registry'." }
-Ensure-RoleAssignment -Scope $registryId -RoleName 'AcrPull' -AssigneeObjectId $principalId -PrincipalType ServicePrincipal -AssigneeDisplayName $webApp
+Ensure-RoleAssignment -Scope $registryId -RoleName 'AcrPull' -AssigneeObjectId $principalId -PrincipalType ServicePrincipal -AssigneeDisplayName $WebApp
 
-az webapp config set --name $webApp --resource-group $rg --always-on true --web-sockets-enabled true | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Failed to configure container hosting on '$webApp'." }
-$appId = az webapp show --name $webApp --resource-group $rg --query id -o tsv
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($appId)) { throw "Failed to resolve web app '$webApp'." }
+az webapp config set --name $WebApp --resource-group $ResourceGroup --always-on true --web-sockets-enabled true | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Failed to configure container hosting on '$WebApp'." }
+$appId = az webapp show --name $WebApp --resource-group $ResourceGroup --query id -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($appId)) { throw "Failed to resolve web app '$WebApp'." }
 az resource update --ids "$appId/config/web" --set properties.acrUseManagedIdentityCreds=true properties.healthCheckPath=/health/live --output none
-if ($LASTEXITCODE -ne 0) { throw "Failed to configure registry authentication for '$webApp'." }
-az webapp config appsettings set --name $webApp --resource-group $rg --settings WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 WEBSITES_ENABLE_APP_SERVICE_STORAGE=false PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --output none
-if ($LASTEXITCODE -ne 0) { throw "Failed to configure container settings for '$webApp'." }
-az webapp log config --name $webApp --resource-group $rg --docker-container-logging filesystem --output none
-if ($LASTEXITCODE -ne 0) { throw "Failed to enable container logs for '$webApp'." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to configure registry authentication for '$WebApp'." }
+az webapp config appsettings set --name $WebApp --resource-group $ResourceGroup --settings WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 WEBSITES_ENABLE_APP_SERVICE_STORAGE=false PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --output none
+if ($LASTEXITCODE -ne 0) { throw "Failed to configure container settings for '$WebApp'." }
+az webapp log config --name $WebApp --resource-group $ResourceGroup --docker-container-logging filesystem --output none
+if ($LASTEXITCODE -ne 0) { throw "Failed to enable container logs for '$WebApp'." }
+}
+
+Ensure-WebApp -WebApp $webApp -ResourceGroup $rg
+Ensure-WebApp -WebApp $orchestratorWebApp -ResourceGroup $planRg
+

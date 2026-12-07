@@ -1,0 +1,391 @@
+# Main pipeline for TeamBuilder
+# - Stage 'Infrastructure': creates/updates all Azure resources for the selected
+#   environment (standalone, no dependency on the other stages).
+# - Stage 'Build': restores, builds, tests, and publishes the Blazor web app and
+#   orchestrator as tested Linux container images (no dependency on Infrastructure).
+# - Stage 'Release': downloads the container images published by 'Build' and
+#   deploys them. Only runs after 'Build' succeeds.
+#
+# All three stages share the same 'environment' parameter. Because this parameter
+# must be supplied at queue time, this pipeline has no automatic CI trigger; run it
+# manually (or via the Azure DevOps REST API/scheduled trigger with the parameter set).
+#
+# Prerequisites:
+#   1. An Azure Resource Manager service connection named 'teambuilder_connection'
+#      must exist in the Azure DevOps project settings.
+#   2. A secret pipeline variable named 'sqlAdminPassword' must be defined on this
+#      pipeline (used only when the SQL server has to be created).
+#   3. A secret pipeline variable named 'adminGroupObjectId' must be defined on this
+#      pipeline (object id of the Entra group that gets data-plane admin access to
+#      Key Vault and App Configuration).
+#   4. Pipeline variables 'OLLAMA_ENDPOINT' (e.g. a VPN/tunnel address reaching a
+#      self-hosted Ollama instance) and 'OLLAMA_MODEL' must be defined for the
+#      orchestrator, which calls Ollama directly instead of Azure AI Foundry.
+#   5. Hosting uses one shared paid Linux B1 plan and an ACR Basic per environment.
+#      Existing Windows apps must be explicitly removed before migration; scripts
+#      never delete them or retire old environment-specific plans automatically.
+parameters:
+- name: environment
+  displayName: 'Environment'
+  type: string
+  default: 'dev'
+  values:
+  - dev
+  - test
+  - prod
+
+trigger: none
+pr: none
+
+variables:
+  azureSubscription: 'teambuilder_connection'
+  scriptFolder: '$(Build.SourcesDirectory)/infrastructure'
+  buildConfiguration: 'Release'
+  dotNetVersion: '10.0.x'
+  solutionPath: 'TeamBuilder/TeamBuilder.slnx'
+  webProjectPath: 'TeamBuilder/TeamBuilder.csproj'
+  testProjectPath: 'TeamBuilder.Tests/TeamBuilder.Tests.csproj'
+  orchestratorProjectPath: 'TeamBuilder.Orchestrator/TeamBuilder.Orchestrator.csproj'
+  artifactName: 'teambuilder'
+  orchestratorArtifactName: 'orchestrator'
+
+stages:
+# --- Infrastructure (standalone; no dependency on Build or Release) ---
+- stage: Infrastructure
+  displayName: 'Infrastructure - ${{ parameters.environment }}'
+  dependsOn: []
+  pool:
+    vmImage: 'windows-latest'
+  jobs:
+  - deployment: DeployInfrastructure
+    displayName: 'Deploy Infrastructure'
+    environment: '${{ parameters.environment }}'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+
+          - task: AzureCLI@2
+            displayName: 'Resource Group'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/ResourceGroup.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+
+          - task: AzureCLI@2
+            displayName: 'App Service'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/AppService.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+
+          - task: AzureCLI@2
+            displayName: 'Application Insights'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/AppInsights.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+
+          - task: AzureCLI@2
+            displayName: 'App Configuration'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/AppConfiguration.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+            env:
+              ADMIN_GROUP_OBJECT_ID: $(adminGroupObjectId)
+
+          - task: AzureCLI@2
+            displayName: 'Key Vault'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/KeyVault.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+            env:
+              ADMIN_GROUP_OBJECT_ID: $(adminGroupObjectId)
+
+          - task: AzureCLI@2
+            displayName: 'Storage Account'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/StorageAccount.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+
+          - task: AzureCLI@2
+            displayName: 'SQL Database'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/SqlDatabase.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+            env:
+              SQL_ADMIN_PASSWORD: $(sqlAdminPassword)
+
+# --- Build (no dependency on Infrastructure) ---
+- stage: Build
+  displayName: 'Build'
+  dependsOn: []
+  pool:
+    vmImage: 'ubuntu-latest'
+  jobs:
+  - job: BuildAndPublish
+    displayName: 'Build, Test and Publish Containers'
+    steps:
+    - script: docker system prune -af --volumes
+      displayName: 'Clean Docker cache (free disk space)'
+
+    - task: UseDotNet@2
+      displayName: 'Install .NET SDK'
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotNetVersion)'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Restore'
+      inputs:
+        command: 'restore'
+        projects: '$(solutionPath)'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Build'
+      inputs:
+        command: 'build'
+        projects: '$(solutionPath)'
+        arguments: '--configuration $(buildConfiguration) --no-restore'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Test'
+      inputs:
+        command: 'test'
+        projects: '$(testProjectPath)'
+        publishTestResults: false
+        arguments: '--configuration $(buildConfiguration) --no-build --logger trx --results-directory $(Agent.TempDirectory)/TestResults'
+
+    - task: PublishTestResults@2
+      displayName: 'Publish Test Results'
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/*.trx'
+        searchFolder: '$(Agent.TempDirectory)/TestResults'
+        mergeTestResults: true
+        failTaskOnFailedTests: true
+
+    - task: Docker@2
+      displayName: 'Build Linux container'
+      inputs:
+        command: 'build'
+        repository: 'teambuilder'
+        Dockerfile: '$(Build.SourcesDirectory)/Dockerfile'
+        buildContext: '$(Build.SourcesDirectory)'
+        tags: '$(Build.BuildId)'
+
+    - task: PowerShell@2
+      displayName: 'Verify Chromium and export container'
+      inputs:
+        pwsh: true
+        targetType: 'inline'
+        script: |
+          $ErrorActionPreference = 'Stop'
+          $image = 'teambuilder:$(Build.BuildId)'
+          $browserCheck = "const { chromium } = require('/app/.playwright/package'); (async () => { const browser = await chromium.launch({ headless: true }); await browser.close(); })().catch(error => { console.error(error); process.exit(1); });"
+          docker run --rm --ipc=host --entrypoint /app/.playwright/node/linux-x64/node $image -e $browserCheck
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Chromium failed to launch inside the Linux container.'
+          }
+
+          docker image save --output '$(Build.ArtifactStagingDirectory)/image.tar' $image
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Failed to export the container image.'
+          }
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish Artifact'
+      inputs:
+        targetPath: '$(Build.ArtifactStagingDirectory)/image.tar'
+        artifactName: '$(artifactName)'
+
+    - task: Docker@2
+      displayName: 'Build Orchestrator Linux container'
+      inputs:
+        command: 'build'
+        repository: 'teambuilder-orchestrator'
+        Dockerfile: '$(Build.SourcesDirectory)/infrastructure/Dockerfile.orchestrator'
+        buildContext: '$(Build.SourcesDirectory)'
+        tags: '$(Build.BuildId)'
+
+    - task: PowerShell@2
+      displayName: 'Export orchestrator container'
+      inputs:
+        pwsh: true
+        targetType: 'inline'
+        script: |
+          $ErrorActionPreference = 'Stop'
+          $image = 'teambuilder-orchestrator:$(Build.BuildId)'
+          docker image save --output '$(Build.ArtifactStagingDirectory)/orchestrator-image.tar' $image
+          if ($LASTEXITCODE -ne 0) {
+              throw 'Failed to export the orchestrator container image.'
+          }
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish Orchestrator Artifact'
+      inputs:
+        targetPath: '$(Build.ArtifactStagingDirectory)/orchestrator-image.tar'
+        artifactName: '$(orchestratorArtifactName)'
+
+# --- Release (requires a successful Build stage) ---
+- stage: Release
+  displayName: 'Deploy to ${{ parameters.environment }}'
+  dependsOn: Build
+  condition: succeeded()
+  pool:
+    vmImage: 'ubuntu-latest'
+  jobs:
+  - deployment: DeployWebApp
+    displayName: 'Deploy Web App'
+    environment: '${{ parameters.environment }}'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+          - download: current
+            artifact: '$(artifactName)'
+          - task: AzureCLI@2
+            displayName: 'Deploy Web App'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                $ErrorActionPreference = 'Stop'
+                . "$(Build.SourcesDirectory)/infrastructure/_common.ps1"
+                $names = Get-InfraNames -Environment '${{ parameters.environment }}'
+                $buildId = '$(Build.BuildId)'
+                if ($buildId -notmatch '^\d+$') { throw 'Unable to resolve the source build ID.' }
+                $registryServer = az acr show --name $names.Registry --resource-group $names.ResourceGroup --query loginServer -o tsv
+                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryServer)) {
+                    throw 'Container registry not found. Run infrastructure for this environment first.'
+                }
+                $sourceImage = "teambuilder:$buildId"
+                $image = "$registryServer/teambuilder:$buildId"
+                docker image load --input '$(Pipeline.Workspace)/$(artifactName)/image.tar'
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to load the container artifact.' }
+                docker image tag $sourceImage $image
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to tag the container image.' }
+                az acr login --name $names.Registry --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to authenticate to the container registry. The service connection requires AcrPush access.' }
+                docker image push $image
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to push the container image. Verify the service connection has AcrPush access.' }
+
+                $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
+                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
+                    throw 'Failed to resolve the App Configuration connection string.'
+                }
+                Write-Host "##vso[task.setsecret]$connectionString"
+                $label = '${{ parameters.environment }}'.ToLowerInvariant()
+                az webapp config appsettings delete --name $names.WebApp --resource-group $names.ResourceGroup --setting-names WEBSITE_RUN_FROM_PACKAGE WEBSITE_RUN_FROM_ZIP --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to clear obsolete ZIP deployment settings.' }
+                az webapp config appsettings set --name $names.WebApp --resource-group $names.ResourceGroup --settings "ConnectionStrings__AppConfiguration=$connectionString" "ConnectionStrings__Label=$label" WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the application environment.' }
+                az webapp config container set --name $names.WebApp --resource-group $names.ResourceGroup --container-image-name $image --container-registry-url "https://$registryServer" --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the container image.' }
+                az webapp restart --name $names.WebApp --resource-group $names.ResourceGroup --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to restart the container app.' }
+                Write-Host "Deployed $image to https://$($names.WebApp).azurewebsites.net"
+
+  - deployment: DeployOrchestrator
+    displayName: 'Deploy Orchestrator'
+    dependsOn: DeployWebApp
+    environment: '${{ parameters.environment }}'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+          - download: current
+            artifact: '$(orchestratorArtifactName)'
+
+          - task: AzureCLI@2
+            displayName: 'Push orchestrator and deploy web app'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                $ErrorActionPreference = 'Stop'
+                . "$(Build.SourcesDirectory)/infrastructure/_common.ps1"
+                $names = Get-InfraNames -Environment '${{ parameters.environment }}'
+                $buildId = '$(Build.BuildId)'
+                if ($buildId -notmatch '^\d+$') { throw 'Unable to resolve the source build ID.' }
+
+                $registryServer = az acr show --name $names.Registry --resource-group $names.ResourceGroup --query loginServer -o tsv
+                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryServer)) {
+                    throw 'Container registry not found. Run infrastructure for this environment first.'
+                }
+
+                $sourceImage = "teambuilder-orchestrator:$buildId"
+                $image = "$registryServer/teambuilder-orchestrator:$buildId"
+
+                docker image load --input '$(Pipeline.Workspace)/$(orchestratorArtifactName)/orchestrator-image.tar'
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to load the orchestrator container artifact.' }
+
+                docker image tag $sourceImage $image
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to tag the orchestrator image.' }
+
+                az acr login --name $names.Registry --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to authenticate to the container registry.' }
+
+                docker image push $image
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to push the orchestrator image.' }
+
+                $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
+                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
+                    throw 'Failed to resolve the App Configuration connection string.'
+                }
+                Write-Host "##vso[task.setsecret]$connectionString"
+                $label = '${{ parameters.environment }}'.ToLowerInvariant()
+
+                # The orchestrator is a plain web app that calls a self-hosted Ollama
+                # endpoint instead of Azure AI Foundry's hosted agent/model. Do not set
+                # FOUNDRY_PROJECT_ENDPOINT or Foundry__ModelDeployment here - AgentFactory
+                # falls back to Ollama only when both are unset. Supply the reachable
+                # Ollama endpoint (e.g. a VPN/tunnel address to the host running Ollama)
+                # and model name via the OLLAMA_ENDPOINT / OLLAMA_MODEL pipeline variables.
+                # The orchestrator web app is a single shared resource hosted in the shared
+                # plan resource group (OrchestratorWebApp/PlanResourceGroup), not per
+                # environment; whichever environment's release runs last redeploys it.
+                if ([string]::IsNullOrWhiteSpace('$(OLLAMA_ENDPOINT)') -or [string]::IsNullOrWhiteSpace('$(OLLAMA_MODEL)')) {
+                    throw 'Define the OLLAMA_ENDPOINT and OLLAMA_MODEL pipeline variables before deploying the orchestrator.'
+                }
+
+                az webapp config appsettings delete --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --setting-names WEBSITE_RUN_FROM_PACKAGE WEBSITE_RUN_FROM_ZIP --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to clear obsolete ZIP deployment settings.' }
+                az webapp config appsettings set --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --settings "ConnectionStrings__AppConfiguration=$connectionString" "ConnectionStrings__Label=$label" "Ollama__Endpoint=$(OLLAMA_ENDPOINT)" "Ollama__Model=$(OLLAMA_MODEL)" WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the orchestrator application environment.' }
+                az webapp config container set --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --container-image-name $image --container-registry-url "https://$registryServer" --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the orchestrator container image.' }
+                az webapp restart --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --output none
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to restart the orchestrator container app.' }
+                Write-Host "Deployed $image to https://$($names.OrchestratorWebApp).azurewebsites.net"
