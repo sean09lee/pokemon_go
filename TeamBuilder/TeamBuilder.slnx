@@ -3,6 +3,7 @@
     <File Path="../.pipelines/infrastructure-release.pipeline.yaml" />
     <File Path="../.pipelines/teambuilder-build.pipeline.yaml" />
     <File Path="../.pipelines/teambuilder-release.pipeline.yaml" />
+    <File Path="../.pipelines/teambuilder.pipeline.yaml" />
   </Folder>
   <Folder Name="/agents/">
     <File Path="../.github/agents/dev.agent.md" />

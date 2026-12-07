@@ -58,13 +58,23 @@ stages:
               failOnStandardError: false
 
           - task: AzureCLI@2
-            displayName: 'App Service'
+            displayName: 'App Service - Web App'
             inputs:
               azureSubscription: '$(azureSubscription)'
               scriptType: 'pscore'
               scriptLocation: 'scriptPath'
               scriptPath: '$(scriptFolder)/AppService.ps1'
-              arguments: '-Environment ${{ parameters.environment }}'
+              arguments: '-Environment ${{ parameters.environment }} -Target WebApp'
+              failOnStandardError: false
+
+          - task: AzureCLI@2
+            displayName: 'App Service - Orchestrator'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/AppService.ps1'
+              arguments: '-Environment ${{ parameters.environment }} -Target Orchestrator'
               failOnStandardError: false
 
           - task: AzureCLI@2

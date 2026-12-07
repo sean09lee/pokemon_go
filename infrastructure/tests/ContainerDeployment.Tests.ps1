@@ -56,7 +56,7 @@ function az {
 
 $blockedWindowsMigration = $false
 try {
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target WebApp
 }
 catch {
     if ($_.Exception.Message -notmatch 'Azure cannot convert these resources to Linux') { throw }
@@ -114,7 +114,7 @@ function az {
 }
 
 try {
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target WebApp
     $registrationIndex = $global:ContainerTestCommands.IndexOf('provider register --namespace Microsoft.ContainerRegistry --wait')
     $registryCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^acr create ' } | Select-Object -First 1
     if ($registrationIndex -lt 0 -or $registrationIndex -ge $global:ContainerTestCommands.IndexOf($registryCreation)) {
@@ -131,22 +131,25 @@ try {
     if ($sharedPlanId -notmatch '/resourceGroups/shared-rg-teambuilder24bc/providers/Microsoft.Web/serverfarms/shared-plan-teambuilder24bc$') {
         throw 'Dev app is not using the shared hosting resource group.'
     }
+
+    $global:ContainerTestCommands.Clear()
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target Orchestrator
     $devOrchestratorCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name shared-orchestrator-teambuilder24bc ' } | Select-Object -First 1
-    if ($null -eq $devOrchestratorCreation) { throw 'The shared orchestrator app was not created alongside the web app.' }
+    if ($null -eq $devOrchestratorCreation) { throw 'The shared orchestrator app was not created independently of the web app.' }
     if ($devOrchestratorCreation -notmatch '--resource-group shared-rg-teambuilder24bc ') {
         throw 'The orchestrator app is not hosted in the shared plan resource group.'
     }
     $global:ContainerTestCommands.Clear()
     $global:ContainerTestExisting = $true
     $global:ContainerTestAppsExist = $true
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target WebApp
     if ($global:ContainerTestCommands | Where-Object { $_ -match '^(provider register|acr create|appservice plan create|webapp create) |--linux-fx-version|--runtime' }) {
         throw 'Infrastructure rerun registered an existing provider, recreated resources, or overwrote the deployed container.'
     }
 
     $global:ContainerTestCommands.Clear()
     $global:ContainerTestAppsExist = $false
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment prod
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment prod -Target WebApp
     $prodCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name prod-web-teambuilder24bc ' } | Select-Object -First 1
     if ($prodCreation -notmatch '--plan (?<PlanId>\S+)' -or $Matches.PlanId -ne $sharedPlanId -or
         $prodCreation -notmatch '--resource-group prod-rg-teambuilder24bc ' -or

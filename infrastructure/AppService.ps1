@@ -1,9 +1,16 @@
 # Creates/updates Linux container hosting without replacing existing Windows resources.
+# -Target selects which single web app this invocation provisions, so each app service
+# (the per-environment Blazor app, the shared orchestrator app, etc.) can be deployed
+# independently/reusably rather than requiring both to be provisioned in one run.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
     [ValidateSet('dev', 'test', 'prod')]
-    [string]$Environment
+    [string]$Environment,
+
+    [Parameter(Mandatory)]
+    [ValidateSet('WebApp', 'Orchestrator')]
+    [string]$Target
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +24,9 @@ $webApp = $names.WebApp
 $orchestratorWebApp = $names.OrchestratorWebApp
 $registry = $names.Registry
 
+$targetWebApp = if ($Target -eq 'WebApp') { $webApp } else { $orchestratorWebApp }
+$targetResourceGroup = if ($Target -eq 'WebApp') { $rg } else { $planRg }
+
 # Hardcoded desired state
 $desiredPlanSku = 'B1'
 $desiredMinTls = '1.2'
@@ -24,9 +34,8 @@ $desiredMinTls = '1.2'
 # --- App Service plan ---
 Write-Host "Checking App Service plan '$plan'..."
 $existingPlan = Get-AzResourceOrNull "az appservice plan show --name $plan --resource-group $planRg"
-$existingApp = Get-AzResourceOrNull "az webapp show --name $webApp --resource-group $rg"
-$existingOrchestratorApp = Get-AzResourceOrNull "az webapp show --name $orchestratorWebApp --resource-group $planRg"
-foreach ($resource in @(@{ Name = $plan; Value = $existingPlan }, @{ Name = $webApp; Value = $existingApp }, @{ Name = $orchestratorWebApp; Value = $existingOrchestratorApp })) {
+$existingTargetApp = Get-AzResourceOrNull "az webapp show --name $targetWebApp --resource-group $targetResourceGroup"
+foreach ($resource in @(@{ Name = $plan; Value = $existingPlan }, @{ Name = $targetWebApp; Value = $existingTargetApp })) {
     if ($null -eq $resource.Value) { continue }
     if ($resource.Value.reserved -eq $true -or $resource.Value.kind -match '(^|,)\s*linux\s*(,|$)') { continue }
     if ($resource.Value.reserved -eq $false) {
@@ -188,6 +197,5 @@ az webapp log config --name $WebApp --resource-group $ResourceGroup --docker-con
 if ($LASTEXITCODE -ne 0) { throw "Failed to enable container logs for '$WebApp'." }
 }
 
-Ensure-WebApp -WebApp $webApp -ResourceGroup $rg
-Ensure-WebApp -WebApp $orchestratorWebApp -ResourceGroup $planRg
+Ensure-WebApp -WebApp $targetWebApp -ResourceGroup $targetResourceGroup
 
