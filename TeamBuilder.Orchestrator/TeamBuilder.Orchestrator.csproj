@@ -8,10 +8,10 @@
 
   <ItemGroup>
     <PackageReference Include="Azure.AI.AgentServer.Invocations" Version="1.0.0-beta.8" />
-    <PackageReference Include="Microsoft.Agents.AI" Version="1.5.0" />
+    <PackageReference Include="Microsoft.Agents.AI" Version="1.29.0" />
     <PackageReference Include="Microsoft.Agents.AI.Foundry" Version="1.5.0" />
     <PackageReference Include="OllamaSharp" Version="5.5.2" />
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

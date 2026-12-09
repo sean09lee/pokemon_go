@@ -58,7 +58,7 @@ Development for this application uses agentic AI to help plan, implement, and ve
 
 ## Additional Documentation
 
-- [Agentic AI Orchestration](docs/agentic-ai-orchestration.md)
+- [Agentic AI Orchestration](TeamBuilder.Orchestrator/README.md)
 - [AI Function Calling](docs/ai-function-calling.md)
 - [App Config Setup](docs/app-config-setup.md)
 - [Linux Container Deployment](docs/linux-container-deployment.md)

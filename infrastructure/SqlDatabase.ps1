@@ -1,6 +1,7 @@
 # Creates/updates the SQL server (container) and the SQL database.
 # SqlAdminPassword is read from the SQL_ADMIN_PASSWORD environment variable by default
-# (mapped from the 'sqlAdminPassword' secret variable in the pipeline).
+# (mapped from the 'sqlAdminPassword' secret variable in the pipeline). ConnectionStrings.ps1
+# also needs the current password on existing servers; this script does not rotate it.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

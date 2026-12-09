@@ -94,11 +94,9 @@ else {
     }
 }
 
-# --- Wire the connection string into the web app so the app actually reports telemetry ---
-# Also set the instrumentation key and ApplicationInsightsAgent_EXTENSION_VERSION app
-# settings. These are what the Web App's "Application Insights" portal blade checks to
-# decide whether monitoring is "on" - without them the blade still prompts to "Turn on
-# Application Insights" even though the SDK-based connection string is already wired up.
+# ConnectionStrings.ps1 configures the connection string as a Key Vault reference.
+# These settings allow the Web App's Application Insights portal blade to recognize
+# that monitoring is enabled.
 $webApp = $names.WebApp
 $component = az monitor app-insights component show --app $appInsights --resource-group $rg | ConvertFrom-Json
 $connectionString = $component.connectionString
@@ -113,7 +111,6 @@ if ($null -eq $existingWebApp) {
 }
 else {
     $desiredAppSettings = [ordered]@{
-        APPLICATIONINSIGHTS_CONNECTION_STRING       = $connectionString
         APPINSIGHTS_INSTRUMENTATIONKEY               = $instrumentationKey
         ApplicationInsightsAgent_EXTENSION_VERSION    = '~3'
         XDT_MicrosoftApplicationInsights_Mode         = 'recommended'
@@ -131,8 +128,8 @@ else {
     }
 
     if ($settingsToApply.Count -gt 0) {
-        Write-Host "Setting Application Insights app settings on web app '$webApp': $($settingsToApply -join ', ')..."
-        az webapp config appsettings set --name $webApp --resource-group $rg --settings $settingsToApply | Out-Null
+        Write-Host "Setting Application Insights app settings on web app '$webApp'..."
+        az webapp config appsettings set --name $webApp --resource-group $rg --settings $settingsToApply --output none
         if ($LASTEXITCODE -ne 0) { throw "Failed to set Application Insights app settings on web app '$webApp'." }
         Write-Host "Configured web app '$webApp' to send telemetry to Application Insights '$appInsights'."
     }
