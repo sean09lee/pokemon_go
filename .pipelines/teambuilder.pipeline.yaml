@@ -184,13 +184,17 @@ stages:
         projects: '$(solutionPath)'
         arguments: '--configuration $(buildConfiguration) --no-restore'
 
-    - task: DotNetCoreCLI@2
+    - task: PowerShell@2
       displayName: 'Test'
       inputs:
-        command: 'test'
-        projects: '$(testProjectPath)'
-        publishTestResults: false
-        arguments: '--configuration $(buildConfiguration) --no-build --logger trx --results-directory $(Agent.TempDirectory)/TestResults'
+        pwsh: true
+        targetType: 'inline'
+        script: |
+          $ErrorActionPreference = 'Stop'
+          $results = '$(Agent.TempDirectory)/TestResults'
+          New-Item -ItemType Directory -Path $results -Force | Out-Null
+          dotnet run --project '$(testProjectPath)' --configuration '$(buildConfiguration)' --no-build -- -result-trx "$results/teambuilder.trx"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     - task: PublishTestResults@2
       displayName: 'Publish Test Results'
@@ -201,6 +205,7 @@ stages:
         searchFolder: '$(Agent.TempDirectory)/TestResults'
         mergeTestResults: true
         failTaskOnFailedTests: true
+        failTaskOnMissingResultsFile: true
 
     - task: Docker@2
       displayName: 'Build Linux container'
