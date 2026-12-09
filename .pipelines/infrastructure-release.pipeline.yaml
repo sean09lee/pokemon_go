@@ -38,8 +38,21 @@ stages:
 - stage: Infra_${{ parameters.environment }}
   displayName: 'Infrastructure - ${{ parameters.environment }}'
   jobs:
+  - job: ApproveInfrastructure
+    displayName: 'Approve infrastructure changes'
+    pool: server
+    timeoutInMinutes: 1500
+    steps:
+    - task: ManualValidation@1
+      timeoutInMinutes: 1440
+      inputs:
+        notifyUsers: ''
+        instructions: 'Review and approve infrastructure changes for ${{ parameters.environment }} before deployment.'
+        onTimeout: 'reject'
+
   - deployment: DeployInfrastructure
     displayName: 'Deploy Infrastructure'
+    dependsOn: ApproveInfrastructure
     environment: '${{ parameters.environment }}'
     strategy:
       runOnce:
