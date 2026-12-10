@@ -2,9 +2,15 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 
 $dockerfile = Get-Content (Join-Path $repoRoot 'Dockerfile') -Raw
+$finalStageIndex = $dockerfile.IndexOf('FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final')
+$dependencyIndex = $dockerfile.IndexOf('apt-get install -y --no-install-recommends libatomic1')
+$playwrightInstallIndex = $dockerfile.IndexOf('.playwright/node/linux-x64/node .playwright/package/cli.js install')
 $permissionIndex = $dockerfile.IndexOf('chmod a+rx /app/.playwright/node/linux-x64/node')
 $appUserIndex = $dockerfile.IndexOf('USER $APP_UID')
 $driverCheckIndex = $dockerfile.IndexOf('RUN test -x /app/.playwright/node/linux-x64/node')
+if ($finalStageIndex -lt 0 -or $dependencyIndex -le $finalStageIndex -or $playwrightInstallIndex -le $dependencyIndex) {
+    throw 'The final image must install libatomic1 before launching the Playwright Node driver.'
+}
 if ($dockerfile -notmatch 'chmod -R a\+rX /app/\.playwright' -or
     $permissionIndex -lt 0 -or $appUserIndex -le $permissionIndex -or
     $driverCheckIndex -le $appUserIndex) {
@@ -174,6 +180,18 @@ foreach ($pipeline in @('.pipelines/teambuilder-build.pipeline.yaml', '.pipeline
     }
     if ($yaml -notmatch "vmImage: 'ubuntu-latest'" -or $yaml -notmatch 'image.tar' -or $yaml -match 'zipDeploy|runFromPackage') {
         throw "Pipeline '$pipeline' does not use the Linux container artifact contract."
+    }
+}
+
+foreach ($pipeline in @('.pipelines/infrastructure-release.pipeline.yaml', '.pipelines/teambuilder.pipeline.yaml')) {
+    $yaml = Get-Content (Join-Path $repoRoot $pipeline) -Raw
+    $gate = [regex]::Match($yaml, '(?ms)^  - job: ApproveInfrastructure\r?\n(?<body>.*?)(?=^  - (?:job|deployment):|^- stage:|\z)')
+    $deployment = [regex]::Match($yaml, '(?ms)^  - deployment: DeployInfrastructure\r?\n(?<body>.*?)(?=^  - (?:job|deployment):|^- stage:|\z)')
+    if (-not $gate.Success -or $gate.Groups['body'].Value -notmatch '(?m)^    pool: server\s*$' -or
+        $gate.Groups['body'].Value -notmatch '(?m)^    - task: ManualValidation@1\s*$' -or
+        $gate.Groups['body'].Value -notmatch "(?m)^        onTimeout: 'reject'\s*$" -or
+        -not $deployment.Success -or $deployment.Groups['body'].Value -notmatch '(?m)^    dependsOn: ApproveInfrastructure\s*$') {
+        throw "Pipeline '$pipeline' does not gate infrastructure deployment with manual validation."
     }
 }
 
