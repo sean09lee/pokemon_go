@@ -13,8 +13,8 @@
 # Prerequisites:
 #   1. An Azure Resource Manager service connection named 'teambuilder_connection'
 #      must exist in the Azure DevOps project settings.
-#   2. A secret pipeline variable named 'sqlAdminPassword' must be defined on this
-#      pipeline (used only when the SQL server has to be created).
+#   2. A secret pipeline variable named 'sqlAdminPassword' must contain the current
+#      SQL administrator password for every infrastructure run; it is not rotated.
 #   3. A secret pipeline variable named 'adminGroupObjectId' must be defined on this
 #      pipeline (object id of the Entra group that gets data-plane admin access to
 #      Key Vault and App Configuration).
@@ -165,6 +165,18 @@ stages:
             env:
               SQL_ADMIN_PASSWORD: $(sqlAdminPassword)
 
+          - task: AzureCLI@2
+            displayName: 'Publish connection string references'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: 'pscore'
+              scriptLocation: 'scriptPath'
+              scriptPath: '$(scriptFolder)/ConnectionStrings.ps1'
+              arguments: '-Environment ${{ parameters.environment }}'
+              failOnStandardError: false
+            env:
+              SQL_ADMIN_PASSWORD: $(sqlAdminPassword)
+
 # --- Build (no dependency on Infrastructure) ---
 - stage: Build
   displayName: 'Build'
@@ -290,8 +302,21 @@ stages:
   pool:
     vmImage: 'ubuntu-latest'
   jobs:
+  - job: ApproveRelease
+    displayName: 'Approve application release'
+    pool: server
+    timeoutInMinutes: 1500
+    steps:
+    - task: ManualValidation@1
+      timeoutInMinutes: 1440
+      inputs:
+        notifyUsers: ''
+        instructions: 'Review and approve application release to ${{ parameters.environment }} before deployment.'
+        onTimeout: 'reject'
+
   - deployment: DeployWebApp
     displayName: 'Deploy Web App'
+    dependsOn: ApproveRelease
     environment: '${{ parameters.environment }}'
     strategy:
       runOnce:
