@@ -30,7 +30,11 @@ function az {
 			$global:ConnectionTestReferences[$key] = $args[[array]::IndexOf($args, '--secret-identifier') + 1]
 			return
 		}
-		'^webapp config appsettings set ' { return }
+		'^webapp config appsettings set ' {
+			$file = ($args[[array]::IndexOf($args, '--settings') + 1]).TrimStart('@')
+			$global:ConnectionTestAppSettings = Get-Content $file -Raw
+			return
+		}
 		default { throw "Unexpected Azure operation: $($args[0..2] -join ' ')" }
 	}
 }
@@ -49,7 +53,7 @@ try {
 		throw 'The connection strings were not stored as the expected Key Vault references.'
 	}
 	$appSettings = @($global:ConnectionTestCommands | Where-Object { ($_[0..2] -join ' ') -eq 'webapp config appsettings' })
-	if ($appSettings.Count -ne 1 -or ($appSettings[0] -join ' ') -notmatch 'APPLICATIONINSIGHTS_CONNECTION_STRING=@Microsoft.KeyVault\(SecretUri=https://test-vault.vault.azure.net/secrets/ApplicationInsights-ConnectionString\)') {
+	if ($appSettings.Count -ne 1 -or ($appSettings[0] -join ' ') -match '\(' -or $global:ConnectionTestAppSettings -notmatch 'APPLICATIONINSIGHTS_CONNECTION_STRING' -or $global:ConnectionTestAppSettings -notmatch [regex]::Escape('@Microsoft.KeyVault(SecretUri=https://test-vault.vault.azure.net/secrets/ApplicationInsights-ConnectionString)')) {
 		throw 'App Service did not receive a Key Vault reference.'
 	}
 	if ($global:ConnectionTestCommands | Where-Object { $_[0] -eq 'appconfig' -and ($_ -contains '--label' -or $_ -contains $password -or $_ -contains $global:ConnectionTestInsights) }) {

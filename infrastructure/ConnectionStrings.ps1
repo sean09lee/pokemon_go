@@ -55,11 +55,16 @@ try {
 		Write-Host "Configured App Configuration reference '$($setting.Key)' (no label)."
 	}
 
+	# A settings file keeps the parentheses out of the command line; az.cmd on Windows agents passes it through cmd.exe, which mis-parses them.
 	$insightsSecretUri = "$($vaultUri.TrimEnd('/'))/secrets/ApplicationInsights-ConnectionString"
-	az webapp config appsettings set --name $names.WebApp --resource-group $names.ResourceGroup --settings "APPLICATIONINSIGHTS_CONNECTION_STRING=@Microsoft.KeyVault(SecretUri=$insightsSecretUri)" --output none
+	$appSettingsFile = Join-Path ([System.IO.Path]::GetTempPath()) "appsettings-$([guid]::NewGuid()).json"
+	@(@{ name = 'APPLICATIONINSIGHTS_CONNECTION_STRING'; value = "@Microsoft.KeyVault(SecretUri=$insightsSecretUri)"; slotSetting = $false }) |
+		ConvertTo-Json -AsArray | Set-Content -Path $appSettingsFile -Encoding utf8
+	az webapp config appsettings set --name $names.WebApp --resource-group $names.ResourceGroup --settings "@$appSettingsFile" --output none
 	if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the web app Application Insights Key Vault reference.' }
 }
 finally {
+	if ($appSettingsFile) { Remove-Item -Path $appSettingsFile -Force -ErrorAction SilentlyContinue }
 	$SqlAdminPassword = $null
 	$sqlConnection = $null
 	$insightsConnection = $null

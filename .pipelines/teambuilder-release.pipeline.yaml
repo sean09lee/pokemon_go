@@ -19,168 +19,26 @@ parameters:
   - dev
   - test
   - prod
-
 trigger: none
 pr: none
-
 pool:
   vmImage: 'ubuntu-latest'
-
 resources:
   pipelines:
   - pipeline: build
     source: 'TeamBuilder-Build'
     trigger: none
-
-# resourceGroup and webAppName are set at runtime by the 'Resolve resource names'
-# step below, sourced from infrastructure/_common.ps1.
 variables:
   azureSubscription: 'teambuilder_connection'
   artifactName: 'teambuilder'
   orchestratorArtifactName: 'orchestrator'
-
 stages:
 - stage: Deploy_${{ parameters.environment }}
   displayName: 'Deploy to ${{ parameters.environment }}'
   jobs:
-  - job: ApproveRelease
-    displayName: 'Approve application release'
-    pool: server
-    timeoutInMinutes: 1500
-    steps:
-    - task: ManualValidation@1
-      timeoutInMinutes: 1440
-      inputs:
-        notifyUsers: ''
-        instructions: 'Review and approve application release to ${{ parameters.environment }} before deployment.'
-        onTimeout: 'reject'
-
-  - deployment: DeployWebApp
-    displayName: 'Deploy Web App'
-    dependsOn: ApproveRelease
-    environment: '${{ parameters.environment }}'
-    strategy:
-      runOnce:
-        deploy:
-          steps:
-          - checkout: self
-          - download: build
-            artifact: '$(artifactName)'
-          - task: AzureCLI@2
-            displayName: 'Deploy Web App'
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              scriptType: 'pscore'
-              scriptLocation: 'inlineScript'
-              inlineScript: |
-                $ErrorActionPreference = 'Stop'
-                . "$(Build.SourcesDirectory)/infrastructure/_common.ps1"
-                $names = Get-InfraNames -Environment '${{ parameters.environment }}'
-                $buildId = '$(resources.pipeline.build.runID)'
-                if ($buildId -notmatch '^\d+$') { throw 'Unable to resolve the source build ID.' }
-                $registryServer = az acr show --name $names.Registry --resource-group $names.ResourceGroup --query loginServer -o tsv
-                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryServer)) {
-                    throw 'Container registry not found. Run infrastructure for this environment first.'
-                }
-                $sourceImage = "teambuilder:$buildId"
-                $image = "$registryServer/teambuilder:$buildId"
-                docker image load --input '$(Pipeline.Workspace)/build/$(artifactName)/image.tar'
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to load the container artifact.' }
-                docker image tag $sourceImage $image
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to tag the container image.' }
-                az acr login --name $names.Registry --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to authenticate to the container registry. The service connection requires AcrPush access.' }
-                docker image push $image
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to push the container image. Verify the service connection has AcrPush access.' }
-
-                $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
-                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
-                    throw 'Failed to resolve the App Configuration connection string.'
-                }
-                Write-Host "##vso[task.setsecret]$connectionString"
-                $label = '${{ parameters.environment }}'.ToLowerInvariant()
-                az webapp config appsettings delete --name $names.WebApp --resource-group $names.ResourceGroup --setting-names WEBSITE_RUN_FROM_PACKAGE WEBSITE_RUN_FROM_ZIP --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to clear obsolete ZIP deployment settings.' }
-                az webapp config appsettings set --name $names.WebApp --resource-group $names.ResourceGroup --settings "ConnectionStrings__AppConfiguration=$connectionString" "ConnectionStrings__Label=$label" WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the application environment.' }
-                az webapp config container set --name $names.WebApp --resource-group $names.ResourceGroup --container-image-name $image --container-registry-url "https://$registryServer" --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the container image.' }
-                az webapp restart --name $names.WebApp --resource-group $names.ResourceGroup --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to restart the container app.' }
-                Write-Host "Deployed $image to https://$($names.WebApp).azurewebsites.net"
-
-  - deployment: DeployOrchestrator
-    displayName: 'Deploy Orchestrator'
-    dependsOn: DeployWebApp
-    environment: '${{ parameters.environment }}'
-    strategy:
-      runOnce:
-        deploy:
-          steps:
-          - checkout: self
-          - download: build
-            artifact: '$(orchestratorArtifactName)'
-
-          - task: AzureCLI@2
-            displayName: 'Push orchestrator and deploy web app'
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              scriptType: 'pscore'
-              scriptLocation: 'inlineScript'
-              inlineScript: |
-                $ErrorActionPreference = 'Stop'
-                . "$(Build.SourcesDirectory)/infrastructure/_common.ps1"
-                $names = Get-InfraNames -Environment '${{ parameters.environment }}'
-                $buildId = '$(resources.pipeline.build.runID)'
-                if ($buildId -notmatch '^\d+$') { throw 'Unable to resolve the source build ID.' }
-
-                $registryServer = az acr show --name $names.Registry --resource-group $names.ResourceGroup --query loginServer -o tsv
-                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registryServer)) {
-                    throw 'Container registry not found. Run infrastructure for this environment first.'
-                }
-
-                $sourceImage = "teambuilder-orchestrator:$buildId"
-                $image = "$registryServer/teambuilder-orchestrator:$buildId"
-
-                docker image load --input '$(Pipeline.Workspace)/build/$(orchestratorArtifactName)/orchestrator-image.tar'
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to load the orchestrator container artifact.' }
-
-                docker image tag $sourceImage $image
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to tag the orchestrator image.' }
-
-                az acr login --name $names.Registry --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to authenticate to the container registry.' }
-
-                docker image push $image
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to push the orchestrator image.' }
-
-                $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
-                if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
-                    throw 'Failed to resolve the App Configuration connection string.'
-                }
-                Write-Host "##vso[task.setsecret]$connectionString"
-                $label = '${{ parameters.environment }}'.ToLowerInvariant()
-
-                # The orchestrator is a plain web app that calls a self-hosted Ollama
-                # endpoint instead of Azure AI Foundry's hosted agent/model. Do not set
-                # FOUNDRY_PROJECT_ENDPOINT or Foundry__ModelDeployment here - AgentFactory
-                # falls back to Ollama only when both are unset. Supply the reachable
-                # Ollama endpoint (e.g. a VPN/tunnel address to the host running Ollama)
-                # and model name via the OLLAMA_ENDPOINT / OLLAMA_MODEL pipeline variables.
-                # The orchestrator web app is a single shared resource hosted in the shared
-                # plan resource group (OrchestratorWebApp/PlanResourceGroup), not per
-                # environment; whichever environment's release runs last redeploys it.
-                if ([string]::IsNullOrWhiteSpace('$(OLLAMA_ENDPOINT)') -or [string]::IsNullOrWhiteSpace('$(OLLAMA_MODEL)')) {
-                    throw 'Define the OLLAMA_ENDPOINT and OLLAMA_MODEL pipeline variables before deploying the orchestrator.'
-                }
-
-                az webapp config appsettings delete --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --setting-names WEBSITE_RUN_FROM_PACKAGE WEBSITE_RUN_FROM_ZIP --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to clear obsolete ZIP deployment settings.' }
-                az webapp config appsettings set --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --settings "ConnectionStrings__AppConfiguration=$connectionString" "ConnectionStrings__Label=$label" "Ollama__Endpoint=$(OLLAMA_ENDPOINT)" "Ollama__Model=$(OLLAMA_MODEL)" WEBSITES_PORT=8080 ASPNETCORE_HTTP_PORTS=8080 --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the orchestrator application environment.' }
-                az webapp config container set --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --container-image-name $image --container-registry-url "https://$registryServer" --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to configure the orchestrator container image.' }
-                az webapp restart --name $names.OrchestratorWebApp --resource-group $names.PlanResourceGroup --output none
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to restart the orchestrator container app.' }
-                Write-Host "Deployed $image to https://$($names.OrchestratorWebApp).azurewebsites.net"
-
+  - template: templates/release-jobs.yaml
+    parameters:
+      environment: ${{ parameters.environment }}
+      artifactSource: build
+      artifactPath: '$(Pipeline.Workspace)/build'
+      buildId: '$(resources.pipeline.build.runID)'

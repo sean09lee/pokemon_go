@@ -6,9 +6,9 @@ using TeamBuilder.Data.Constants;
 using TeamBuilder.Migrator;
 using TeamBuilder.Migrator.Context;
 
-if (args.Length != 1 || args[0] != "--apply")
+if (!MigratorCommand.TryParse(args, out var command))
 {
-    Console.Error.WriteLine(MigratorConstants.RunnerApplyMessage);
+    Console.Error.WriteLine("Usage: --apply [<dev|test|prod> <expectedServer> <expectedDatabase>] | --reset <dev|test> <expectedServer> <expectedDatabase>");
     return 1;
 }
 
@@ -25,6 +25,18 @@ var connectionString = DatabaseConfiguration.GetConnectionString(configuration);
 var options = new DbContextOptionsBuilder<MigratorContext>().UseSqlServer(connectionString).Options;
 await using var context = new MigratorContext(options);
 
-await MigrationRunner.ApplyAsync(context);
-Console.WriteLine(MigratorConstants.RunnerSuccessMessage);
+if (command!.Reset)
+{
+    Console.WriteLine("Resetting user tables; exclude all other schema writers for the duration. No migrations will be applied.");
+    await MigrationRunner.ResetAsync(context, command.Target!);
+    Console.WriteLine("Schema reset completed. Run --apply separately to rebuild it.");
+}
+else
+{
+    if (command.Target is null)
+        await MigrationRunner.ApplyAsync(context);
+    else
+        await MigrationRunner.ApplyAsync(context, command.Target);
+    Console.WriteLine(MigratorConstants.RunnerSuccessMessage);
+}
 return 0;

@@ -1,0 +1,34 @@
+# Manually apply reviewed migrations to one environment.
+parameters:
+- name: environment
+  displayName: 'Environment'
+  type: string
+  default: 'dev'
+  values:
+  - dev
+  - test
+  - prod
+- name: reset
+  displayName: 'Drop all tables and data before migration (dev/test only)'
+  type: boolean
+  default: false
+
+trigger: none
+pr: none
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  azureSubscription: 'teambuilder_connection'
+  scriptFolder: '$(Build.SourcesDirectory)/infrastructure'
+  dotNetVersion: '10.0.x'
+
+stages:
+- stage: Migration
+  displayName: 'Database migration - ${{ parameters.environment }}'
+  jobs:
+  - template: templates/migration-jobs.yaml
+    parameters:
+      environment: ${{ parameters.environment }}
+      reset: ${{ parameters.reset }}

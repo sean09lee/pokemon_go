@@ -168,31 +168,49 @@ finally {
     Remove-Variable ContainerTestCommands, ContainerTestExisting, ContainerTestAppsExist -Scope Global
 }
 
-foreach ($pipeline in @('.pipelines/teambuilder-build.pipeline.yaml', '.pipelines/teambuilder-release.pipeline.yaml')) {
+$includes = @{
+    '.pipelines/infrastructure-release.pipeline.yaml' = @('infrastructure-jobs.yaml')
+    '.pipelines/teambuilder-build.pipeline.yaml' = @('build-steps.yaml')
+    '.pipelines/teambuilder-release.pipeline.yaml' = @('release-jobs.yaml')
+    '.pipelines/teambuilder.pipeline.yaml' = @('infrastructure-jobs.yaml', 'build-steps.yaml', 'release-jobs.yaml')
+}
+foreach ($pipeline in $includes.Keys) {
     $yaml = Get-Content (Join-Path $repoRoot $pipeline) -Raw
-    $blocks = [regex]::Matches($yaml, '(?m)^(?<indent> +)(?:script|inlineScript): \|\r?\n(?<body>(?:(?:\k<indent>  .*| *)\r?\n?)+)')
-    if ($blocks.Count -eq 0) { throw "No inline scripts found in '$pipeline'." }
+    foreach ($template in $includes[$pipeline]) {
+        if ($yaml -notmatch [regex]::Escape("templates/$template")) { throw "Pipeline '$pipeline' does not include '$template'." }
+    }
+}
+
+$infra = Get-Content (Join-Path $repoRoot '.pipelines/templates/infrastructure-jobs.yaml') -Raw
+$build = Get-Content (Join-Path $repoRoot '.pipelines/templates/build-steps.yaml') -Raw
+$release = Get-Content (Join-Path $repoRoot '.pipelines/templates/release-jobs.yaml') -Raw
+foreach ($template in @($build, $release)) {
+    $blocks = [regex]::Matches($template, '(?m)^(?<indent> +)(?:script|inlineScript): \|\r?\n(?<body>(?:(?:\k<indent>  .*| *)\r?\n?)+)')
+    if ($blocks.Count -eq 0) { throw 'A shared pipeline template has no inline scripts.' }
     foreach ($block in $blocks) {
         $tokens = $null
         $parseErrors = $null
         [void][System.Management.Automation.Language.Parser]::ParseInput($block.Groups['body'].Value, [ref]$tokens, [ref]$parseErrors)
         if ($parseErrors.Count -gt 0) { throw ($parseErrors | Out-String) }
     }
-    if ($yaml -notmatch "vmImage: 'ubuntu-latest'" -or $yaml -notmatch 'image.tar' -or $yaml -match 'zipDeploy|runFromPackage') {
-        throw "Pipeline '$pipeline' does not use the Linux container artifact contract."
-    }
 }
-
-foreach ($pipeline in @('.pipelines/infrastructure-release.pipeline.yaml', '.pipelines/teambuilder.pipeline.yaml')) {
-    $yaml = Get-Content (Join-Path $repoRoot $pipeline) -Raw
-    $gate = [regex]::Match($yaml, '(?ms)^  - job: ApproveInfrastructure\r?\n(?<body>.*?)(?=^  - (?:job|deployment):|^- stage:|\z)')
-    $deployment = [regex]::Match($yaml, '(?ms)^  - deployment: DeployInfrastructure\r?\n(?<body>.*?)(?=^  - (?:job|deployment):|^- stage:|\z)')
-    if (-not $gate.Success -or $gate.Groups['body'].Value -notmatch '(?m)^    pool: server\s*$' -or
-        $gate.Groups['body'].Value -notmatch '(?m)^    - task: ManualValidation@1\s*$' -or
-        $gate.Groups['body'].Value -notmatch "(?m)^        onTimeout: 'reject'\s*$" -or
-        -not $deployment.Success -or $deployment.Groups['body'].Value -notmatch '(?m)^    dependsOn: ApproveInfrastructure\s*$') {
-        throw "Pipeline '$pipeline' does not gate infrastructure deployment with manual validation."
-    }
+if ($infra -notmatch '(?s)job: ApproveInfrastructure.*?pool: server.*?ManualValidation@1.*?onTimeout: ''reject''.*?deployment: DeployInfrastructure.*?dependsOn: ApproveInfrastructure.*?SqlDatabase\.ps1.*?ConnectionStrings\.ps1.*?SQL_ADMIN_PASSWORD: \$\(sqlAdminPassword\)') {
+    throw 'Shared infrastructure jobs must require approval and provision connection string references after SQL.'
+}
+if ($release -notmatch '(?s)job: ApproveRelease.*?pool: server.*?ManualValidation@1.*?onTimeout: ''reject''.*?deployment: DeployWebApp.*?dependsOn: ApproveRelease.*?deployment: DeployOrchestrator.*?dependsOn: DeployWebApp') {
+    throw 'Shared release jobs must require approval before both deployments.'
+}
+if ($build -notmatch 'image.tar' -or $build -notmatch 'Verify Chromium' -or $release -notmatch 'image.tar' -or $release -match 'zipDeploy|runFromPackage') {
+    throw 'Shared build and release templates must preserve the tested Linux container artifact contract.'
+}
+if (($release | Select-String -Pattern '\$\{\{ parameters\.artifactPath \}\}' -AllMatches).Matches.Count -ne 2 -or $release -match '\$\(artifactPath\)') {
+    throw 'Both release images must use the supplied template artifact path.'
+}
+$combined = Get-Content (Join-Path $repoRoot '.pipelines/teambuilder.pipeline.yaml') -Raw
+$standalone = Get-Content (Join-Path $repoRoot '.pipelines/teambuilder-release.pipeline.yaml') -Raw
+if ($combined -notmatch '(?s)artifactSource: current.*artifactPath: ''\$\(Pipeline.Workspace\)''.*buildId: ''\$\(Build.BuildId\)''' -or
+    $standalone -notmatch '(?s)artifactSource: build.*artifactPath: ''\$\(Pipeline.Workspace\)/build''.*buildId: ''\$\(resources.pipeline.build.runID\)''') {
+    throw 'Release pipelines must select the matching artifact source, path, and build ID.'
 }
 
 $global:VaultTestCommands = [System.Collections.Generic.List[object]]::new()
