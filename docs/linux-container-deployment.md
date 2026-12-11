@@ -46,7 +46,7 @@ Changing these names does not rename or move existing Azure resources. Infrastru
 
 The build pipeline uses an Ubuntu agent, runs the .NET tests, builds the Docker image, and launches Chromium inside that image before exporting `image.tar`. The image tag is the build ID. Release loads the artifact, pushes the same image to the environment registry, and selects that tag on App Service. Managed identity authenticates image pulls; no registry password is stored on the app.
 
-App Configuration connection strings and labels are supplied through `ConnectionStrings__AppConfiguration` and `ConnectionStrings__Label` app settings. Do not commit environment secrets to application settings files or bake them into images. Uploaded collection state remains scoped application state and is not durable across container restarts.
+App Configuration connection strings and labels are supplied through `ConnectionStrings__AppConfiguration` and `ConnectionStrings__Label` app settings. The infrastructure pipeline publishes the SQL and Application Insights Key Vault references with the environment label (`dev`, `test`, or `prod`); existing unlabeled entries are not removed. The application loads unlabeled values first and then overrides them with the selected label. Local runs that need the environment-specific references must select the matching label; the migrator's `Apply local migrations` profile defaults to `local`. Do not commit environment secrets to application settings files or bake them into images. Uploaded collection state remains scoped application state and is not durable across container restarts.
 
 For local validation with Docker installed:
 

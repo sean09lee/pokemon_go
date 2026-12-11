@@ -50,9 +50,10 @@ try {
 			if ($LASTEXITCODE -ne 0) { throw "Failed to store secret '$($setting.Secret)'. Check the deployment identity's Key Vault Secrets Officer permission." }
 		}
 		$secretUri = "$($vaultUri.TrimEnd('/'))/secrets/$($setting.Secret)"
-		az appconfig kv set-keyvault --name $names.AppConfig --key $setting.Key --secret-identifier $secretUri --auth-mode key --yes --output none
-		if ($LASTEXITCODE -ne 0) { throw "Failed to configure App Configuration reference '$($setting.Key)'." }
-		Write-Host "Configured App Configuration reference '$($setting.Key)' (no label)."
+		$label = $Environment.ToLowerInvariant()
+		az appconfig kv set-keyvault --name $names.AppConfig --key $setting.Key --label $label --secret-identifier $secretUri --auth-mode key --yes --output none
+		if ($LASTEXITCODE -ne 0) { throw "Failed to configure App Configuration reference '$($setting.Key)' with label '$label'." }
+		Write-Host "Configured App Configuration reference '$($setting.Key)' with label '$label'."
 	}
 
 	# A settings file keeps the parentheses out of the command line; az.cmd on Windows agents passes it through cmd.exe, which mis-parses them.
