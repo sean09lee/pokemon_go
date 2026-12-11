@@ -13,15 +13,18 @@ if (!MigratorCommand.TryParse(args, out var command))
 }
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = [] });
-var configuration = builder.Configuration;
+using var configuration = MigratorDatabaseConfiguration.CreateAppConfiguration(builder.Configuration);
 if (string.IsNullOrWhiteSpace(configuration.GetConnectionString(ServiceConstants.AppConfiguration)))
 {
     Console.Error.WriteLine(MigratorConstants.RunnerConnectionStringMessage);
     return 1;
 }
+
 builder.Services.AddAppConfiguration(configuration, builder.Environment);
 
-var connectionString = DatabaseConfiguration.GetConnectionString(configuration);
+var (connectionString, usedLocalFallback) = MigratorDatabaseConfiguration.Resolve(configuration, command!, builder.Environment.IsDevelopment());
+if (usedLocalFallback)
+    Console.Error.WriteLine("Warning: ConnectionStrings:SqlConnectionString is missing; applying migrations to localhost database TeamBuilder using integrated security.");
 var options = new DbContextOptionsBuilder<MigratorContext>().UseSqlServer(connectionString).Options;
 await using var context = new MigratorContext(options);
 
