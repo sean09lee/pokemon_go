@@ -30,10 +30,10 @@ try {
 	$env:ConnectionStrings__Label = $Environment
 	$project = Join-Path (Split-Path $PSScriptRoot -Parent) 'TeamBuilder.Migrator\TeamBuilder.Migrator.csproj'
 	if ($Action -eq 'Reset') {
-		dotnet run --project $project --configuration Release -- --reset $Environment $names.SqlServer $names.SqlDatabase
+		dotnet run --project $project --configuration Release --no-launch-profile -- --reset $Environment $names.SqlServer $names.SqlDatabase
 	}
 	else {
-		dotnet run --project $project --configuration Release -- --apply $Environment $names.SqlServer $names.SqlDatabase
+		dotnet run --project $project --configuration Release --no-launch-profile -- --apply $Environment $names.SqlServer $names.SqlDatabase
 	}
 	if ($LASTEXITCODE -ne 0) { throw "Database $Action failed for environment '$Environment'." }
 }
