@@ -15,7 +15,7 @@
 #   1. An Azure Resource Manager service connection named 'teambuilder_connection'
 #      must exist in the Azure DevOps project settings.
 #   2. A secret pipeline variable named 'sqlAdminPassword' must contain the current
-#      SQL administrator password for every infrastructure run; it is not rotated.
+#      SQL administrator password for every infrastructure run; existing servers are updated to it.
 #   3. A secret pipeline variable named 'adminGroupObjectId' must be defined on this
 #      pipeline (object id of the Entra group that gets data-plane admin access to
 #      Key Vault and App Configuration).

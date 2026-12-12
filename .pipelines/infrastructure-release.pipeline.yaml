@@ -7,7 +7,7 @@
 #   1. An Azure Resource Manager service connection named 'pokemon_go-connection'
 #      must exist in the Azure DevOps project settings.
 #   2. A secret pipeline variable named 'sqlAdminPassword' must contain the current
-#      SQL administrator password for every run. Existing passwords are not changed.
+#      SQL administrator password for every run. Existing servers are updated to this password.
 #   3. A secret pipeline variable named 'adminGroupObjectId' must be defined on this
 #      pipeline (object id of the Entra group that gets data-plane admin access to
 #      Key Vault and App Configuration).

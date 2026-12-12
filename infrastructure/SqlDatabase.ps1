@@ -1,7 +1,7 @@
 # Creates/updates the SQL server (container) and the SQL database.
 # SqlAdminPassword is read from the SQL_ADMIN_PASSWORD environment variable by default
-# (mapped from the 'sqlAdminPassword' secret variable in the pipeline). ConnectionStrings.ps1
-# also needs the current password on existing servers; this script does not rotate it.
+# (mapped from the 'sqlAdminPassword' secret variable in the pipeline). On existing servers the
+# admin password is reset to that value so the server, Key Vault secret and migrator stay in sync.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -90,6 +90,13 @@ else {
     else {
         Write-Host "No drift detected on SQL server '$server'."
     }
+
+    if ([string]::IsNullOrWhiteSpace($SqlAdminPassword) -or $SqlAdminPassword -match '^\$\([^)]+\)$') {
+        throw "SQL server '$server' exists but no admin password was provided. Map the 'sqlAdminPassword' secret variable to the SQL_ADMIN_PASSWORD environment variable."
+    }
+    Write-Host "Synchronizing admin password for SQL server '$server'..."
+    az sql server update --name $server --resource-group $rg --admin-password $SqlAdminPassword 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to update the admin password on SQL server '$server'." }
 }
 
 # --- Firewall rule: allow Azure services (web app) to reach the server ---
