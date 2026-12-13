@@ -25,7 +25,7 @@ try {
 	$env:ConnectionStrings__Label = 'prior-label'
 	& $scriptPath -Environment dev -Action Reset
 	$call = @($global:MigrationCommands | Where-Object { $_[0] -eq 'dotnet' })
-	if ($call.Count -ne 1 -or ($call[0] -join ' ') -notmatch '--reset dev dev-sql-teambuilder24bc dev-db-teambuilder24bc$') {
+	if ($call.Count -ne 1 -or ($call[0] -join ' ') -notmatch '--reset dev dev-sql-teambuilder24bc TeamBuilder$') {
 		throw 'Reset did not identify the selected environment and exact database.'
 	}
 	if ($env:ConnectionStrings__AppConfiguration -ne 'prior-value' -or $env:ConnectionStrings__Label -ne 'prior-label') {
@@ -34,7 +34,7 @@ try {
 	$global:MigrationCommands.Clear()
 	& $scriptPath -Environment dev -Action Apply
 	$call = @($global:MigrationCommands | Where-Object { $_[0] -eq 'dotnet' })
-	if ($call.Count -ne 1 -or ($call[0] -join ' ') -notmatch '--apply dev dev-sql-teambuilder24bc dev-db-teambuilder24bc$') {
+	if ($call.Count -ne 1 -or ($call[0] -join ' ') -notmatch '--apply dev dev-sql-teambuilder24bc TeamBuilder$') {
 		throw 'Migration did not identify the selected environment and exact database.'
 	}
 	$global:MigrationCommands.Clear()
@@ -44,7 +44,7 @@ try {
 	$global:ExpectedMigrationEnvironment = 'prod'
 	& $scriptPath -Environment prod -Action Apply
 	$call = @($global:MigrationCommands | Where-Object { $_[0] -eq 'dotnet' })
-	if ($call.Count -ne 1 -or ($call[0] -join ' ') -notmatch '--apply prod prod-sql-teambuilder24bc prod-db-teambuilder24bc$') {
+	if ($call.Count -ne 1 -or ($call[0] -join ' ') -notmatch '--apply prod prod-sql-teambuilder24bc TeamBuilder$') {
 		throw 'Production apply did not identify the selected database.'
 	}
 	$global:ExpectedMigrationEnvironment = 'dev'

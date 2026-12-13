@@ -102,7 +102,7 @@ public class MigratorConfigurationTests
     [InlineData(true, true, false, false)]
     public void LocalConfigurationIsAllowedOnlyForUntargetedDevelopmentApply(bool isDevelopment, bool reset, bool targeted, bool expected)
     {
-        var target = targeted ? new MigrationTarget("dev", "dev-sql-teambuilderabcd", "dev-db-teambuilderabcd") : null;
+        var target = targeted ? new MigrationTarget("dev", "dev-sql-teambuilderabcd", "TeamBuilder") : null;
         var command = new MigratorCommand(reset, target);
 
         Assert.Equal(expected, MigratorDatabaseConfiguration.CanUseLocalConfiguration(command, isDevelopment));

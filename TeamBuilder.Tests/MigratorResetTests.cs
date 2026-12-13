@@ -7,14 +7,14 @@ namespace TeamBuilder.Tests;
 public class MigratorResetTests
 {
     private const string Server = "dev-sql-teambuilderabcd";
-    private const string Database = "dev-db-teambuilderabcd";
-    private const string Connection = "Server=tcp:dev-sql-teambuilderabcd.database.windows.net,1433;Database=dev-db-teambuilderabcd;Encrypt=True";
+    private const string Database = "TeamBuilder";
+    private const string Connection = "Server=tcp:dev-sql-teambuilderabcd.database.windows.net,1433;Database=TeamBuilder;Encrypt=True";
 
     [Theory]
     [InlineData("--apply")]
     [InlineData("--apply", "dev", Server, Database)]
-    [InlineData("--apply", "prod", "prod-sql-teambuilderabcd", "prod-db-teambuilderabcd")]
-    [InlineData("--reset", "test", "test-sql-teambuilderabcd", "test-db-teambuilderabcd")]
+    [InlineData("--apply", "prod", "prod-sql-teambuilderabcd", Database)]
+    [InlineData("--reset", "test", "test-sql-teambuilderabcd", Database)]
     public void ParsesSupportedCommands(params string[] args)
     {
         Assert.True(MigratorCommand.TryParse(args, out var command));
@@ -26,7 +26,7 @@ public class MigratorResetTests
     [Theory]
     [InlineData()]
     [InlineData("--reset")]
-    [InlineData("--reset", "prod", "prod-sql-teambuilderabcd", "prod-db-teambuilderabcd")]
+    [InlineData("--reset", "prod", "prod-sql-teambuilderabcd", Database)]
     [InlineData("--apply", "production", Server, Database)]
     [InlineData("--reset", "Dev", Server, Database)]
     [InlineData("--reset", "dev", Server, Database, "extra")]
@@ -43,11 +43,21 @@ public class MigratorResetTests
         new MigrationTarget("dev", Server, Database).Validate(connection, reset: true);
     }
 
+    [Theory]
+    [InlineData("dev", "dev-sql-teambuilderabcd")]
+    [InlineData("test", "test-sql-teambuilderabcd")]
+    [InlineData("prod", "prod-sql-teambuilderabcd")]
+    public void ApplyAcceptsTeamBuilderOnEachEnvironmentServer(string environment, string server)
+    {
+        var target = new MigrationTarget(environment, server, Database);
+        target.Validate($"Server={server}.database.windows.net;Database={Database}");
+    }
+
     [Fact]
     public void ProductionApplyIsAllowedButResetIsRejected()
     {
-        var target = new MigrationTarget("prod", "prod-sql-teambuilderabcd", "prod-db-teambuilderabcd");
-        const string connection = "Server=prod-sql-teambuilderabcd.database.windows.net;Database=prod-db-teambuilderabcd";
+        var target = new MigrationTarget("prod", "prod-sql-teambuilderabcd", Database);
+        const string connection = "Server=prod-sql-teambuilderabcd.database.windows.net;Database=TeamBuilder";
         target.Validate(connection);
         Assert.Throws<InvalidOperationException>(() => target.Validate(connection, reset: true));
     }
@@ -56,13 +66,14 @@ public class MigratorResetTests
     [InlineData("prod", Server, Database, Connection)]
     [InlineData("dev", "DEV-sql-teambuilderabcd", Database, Connection)]
     [InlineData("dev", "dev-sql-teambuilderabcd.database.windows.net", Database, Connection)]
-    [InlineData("dev", "test-sql-teambuilderabcd", "test-db-teambuilderabcd", Connection)]
-    [InlineData("dev", Server, "dev-db-teambuilderabce", Connection)]
+    [InlineData("dev", "test-sql-teambuilderabcd", Database, Connection)]
+    [InlineData("dev", Server, "dev-db-teambuilderabcd", Connection)]
+    [InlineData("dev", Server, "teambuilder", Connection)]
     [InlineData("dev", Server, "master", Connection)]
     [InlineData("dev", Server, Database, "Server=dev-sql-teambuilderabcd.database.windows.net;Database=other")]
-    [InlineData("dev", Server, Database, "Server=tcp:dev-sql-teambuilderabcd.database.windows.net,1434;Database=dev-db-teambuilderabcd")]
-    [InlineData("dev", Server, Database, "Server=dev-sql-teambuilderabcd.database.windows.net.attacker.invalid;Database=dev-db-teambuilderabcd")]
-    [InlineData("dev", Server, Database, "Server=dev-sql-teambuilderabcd.database.windows.net;Database=dev-db-teambuilderabcd;Failover Partner=other")]
+    [InlineData("dev", Server, Database, "Server=tcp:dev-sql-teambuilderabcd.database.windows.net,1434;Database=TeamBuilder")]
+    [InlineData("dev", Server, Database, "Server=dev-sql-teambuilderabcd.database.windows.net.attacker.invalid;Database=TeamBuilder")]
+    [InlineData("dev", Server, Database, "Server=dev-sql-teambuilderabcd.database.windows.net;Database=TeamBuilder;Failover Partner=other")]
     [InlineData("dev", Server, Database, "not a connection string")]
     public void RejectsUnsafeTargets(string environment, string server, string database, string connection) =>
         Assert.Throws<InvalidOperationException>(() => new MigrationTarget(environment, server, database).Validate(connection));
