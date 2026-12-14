@@ -30,6 +30,7 @@
     <File Path="../infrastructure/KeyVault.ps1" />
     <File Path="../infrastructure/OrchestratorFoundry.ps1" />
     <File Path="../infrastructure/ResourceGroup.ps1" />
+    <File Path="../infrastructure/RunMigrator.ps1" />
     <File Path="../infrastructure/SqlDatabase.ps1" />
     <File Path="../infrastructure/StorageAccount.ps1" />
     <File Path="../infrastructure/_common.ps1" />

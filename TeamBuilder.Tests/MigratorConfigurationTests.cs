@@ -4,6 +4,7 @@ using TeamBuilder.Configurations.Extensions;
 using TeamBuilder.Data.Constants;
 using TeamBuilder.Migrator;
 using TeamBuilder.Migrator.Context;
+using TeamBuilder.Migrator.Extensions;
 
 namespace TeamBuilder.Tests;
 
@@ -44,42 +45,34 @@ public class MigratorConfigurationTests
         Assert.Equal("bootstrap-connection", configuration.GetConnectionString("AppConfiguration"));
         Assert.Equal("dev", configuration.GetConnectionString("Label"));
         Assert.Null(configuration.GetConnectionString("SqlConnectionString"));
-        var local = MigratorDatabaseConfiguration.Resolve(configuration, new MigratorCommand(false, null), isDevelopment: true);
-        Assert.True(local.UsedLocalFallback);
-        Assert.Equal(MigratorConstants.DefaultConnectionString, local.ConnectionString);
+        Assert.Throws<InvalidOperationException>(() => configuration.GetConnectionString());
 
         const string storeConnection = "Server=store-config;Database=stories";
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:SqlConnectionString"] = storeConnection
         });
-        var resolved = MigratorDatabaseConfiguration.Resolve(configuration, new MigratorCommand(false, null), isDevelopment: true);
-        Assert.False(resolved.UsedLocalFallback);
-        Assert.Equal(storeConnection, resolved.ConnectionString);
+        var resolved = configuration.GetConnectionString();
+        Assert.Equal(storeConnection, resolved);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void LocalDevelopmentApplyUsesDefaultWhenSqlConnectionIsMissing(string? connection)
+    public void LocalDevelopmentApplyRejectsMissingSqlConnection(string? connection)
     {
-        var result = MigratorDatabaseConfiguration.Resolve(Configure(connection), new MigratorCommand(false, null), isDevelopment: true);
-
-        Assert.True(result.UsedLocalFallback);
-        Assert.Equal(MigratorConstants.DefaultConnectionString, result.ConnectionString);
+        var exception = Assert.Throws<InvalidOperationException>(() => Configure(connection).GetConnectionString());
+        Assert.Contains("ConnectionStrings:SqlConnectionString", exception.Message);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MigratorUsesConfiguredSqlConnection(bool isDevelopment)
+    [Fact]
+    public void MigratorUsesConfiguredSqlConnection()
     {
         const string connection = "Server=sql.example.test;Database=stories;Encrypt=True";
-        var result = MigratorDatabaseConfiguration.Resolve(Configure(connection), new MigratorCommand(false, null), isDevelopment);
+        var result = Configure(connection).GetConnectionString();
 
-        Assert.False(result.UsedLocalFallback);
-        Assert.Equal(connection, result.ConnectionString);
+        Assert.Equal(connection, result);
     }
 
     [Theory]
@@ -88,7 +81,7 @@ public class MigratorConfigurationTests
     public void InvalidConfiguredSqlConnectionDoesNotFallBack(string connection)
     {
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            MigratorDatabaseConfiguration.Resolve(Configure(connection), new MigratorCommand(false, null), isDevelopment: true));
+            Configure(connection).GetConnectionString());
 
         Assert.Contains("ConnectionStrings:SqlConnectionString", exception.Message);
         Assert.DoesNotContain(connection, exception.Message);
@@ -105,11 +98,11 @@ public class MigratorConfigurationTests
         var target = targeted ? new MigrationTarget("dev", "dev-sql-teambuilderabcd", "dev-db-teambuilderabcd") : null;
         var command = new MigratorCommand(reset, target);
 
-        Assert.Equal(expected, MigratorDatabaseConfiguration.CanUseLocalConfiguration(command, isDevelopment));
+        Assert.Equal(expected, command.CanUseLocalConfiguration(isDevelopment));
         if (!expected)
         {
             var exception = Assert.Throws<InvalidOperationException>(() =>
-                MigratorDatabaseConfiguration.Resolve(Configure(null), command, isDevelopment));
+                Configure(null).GetConnectionString());
             Assert.Contains("ConnectionStrings:SqlConnectionString", exception.Message);
         }
     }

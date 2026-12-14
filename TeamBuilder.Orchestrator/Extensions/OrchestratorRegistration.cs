@@ -23,7 +23,7 @@ public static class OrchestratorRegistration
         services.AddDbContext<ApplicationContext>((provider, options) =>
         {
             var configuration = provider.GetRequiredService<IConfiguration>();
-            var connectionString = DatabaseConfiguration.GetConnectionString(configuration);
+            var connectionString = configuration.GetConnectionString();
             options.UseSqlServer(connectionString);
         });
         services.AddSingleton(TimeProvider.System);

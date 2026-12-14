@@ -6,7 +6,7 @@ namespace TeamBuilder.Configurations.Extensions;
 
 public static class DatabaseConfiguration
 {
-    public static string GetConnectionString(IConfiguration configuration)
+    public static string GetConnectionString(this IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString(DatabaseConstants.SqlConnectionString);
         if (string.IsNullOrWhiteSpace(connectionString))

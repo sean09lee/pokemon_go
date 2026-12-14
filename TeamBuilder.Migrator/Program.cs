@@ -5,6 +5,7 @@ using TeamBuilder.Configurations.Extensions;
 using TeamBuilder.Data.Constants;
 using TeamBuilder.Migrator;
 using TeamBuilder.Migrator.Context;
+using TeamBuilder.Migrator.Extensions;
 
 if (!MigratorCommand.TryParse(args, out var command))
 {
@@ -13,7 +14,12 @@ if (!MigratorCommand.TryParse(args, out var command))
 }
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = [] });
-using var configuration = MigratorDatabaseConfiguration.CreateAppConfiguration(builder.Configuration);
+var localSqlConnection = builder.Configuration.GetConnectionString(DatabaseConstants.LocalSqlConnectionString);
+var useLocalSql = command!.CanUseLocalConfiguration(builder.Environment.IsDevelopment()) &&
+    builder.Configuration.IsLocalLabel();
+if (useLocalSql)
+    localSqlConnection = localSqlConnection.ValidateLocalSqlConnectionString();
+using var configuration = builder.Configuration.CreateAppConfiguration();
 if (string.IsNullOrWhiteSpace(configuration.GetConnectionString(ServiceConstants.AppConfiguration)))
 {
     Console.Error.WriteLine(MigratorConstants.RunnerConnectionStringMessage);
@@ -21,10 +27,9 @@ if (string.IsNullOrWhiteSpace(configuration.GetConnectionString(ServiceConstants
 }
 
 builder.Services.AddAppConfiguration(configuration, builder.Environment);
+configuration.ApplyOverride(localSqlConnection, useLocalSql);
 
-var (connectionString, usedLocalFallback) = MigratorDatabaseConfiguration.Resolve(configuration, command!, builder.Environment.IsDevelopment());
-if (usedLocalFallback)
-    Console.Error.WriteLine("Warning: ConnectionStrings:SqlConnectionString is missing; applying migrations to localhost database TeamBuilder using integrated security.");
+var connectionString = configuration.GetConnectionString();
 var options = new DbContextOptionsBuilder<MigratorContext>().UseSqlServer(connectionString).Options;
 await using var context = new MigratorContext(options);
 

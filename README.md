@@ -27,15 +27,23 @@ Blazor web app that helps trainers build raid teams from their own Pokémon coll
 - Install **.NET 10 SDK**
 - Install **PowerShell** (Windows PowerShell or PowerShell 7)
 - Install **Playwright** (via `dotnet tool install --global Microsoft.Playwright.CLI`)
+- Install **SQL Server**
 
-### 2. Restore and build
+### 2. Database setup
+
+In SQL Server:
+
+- manually add a database named `TeamBuilder`
+- follow [instructions](./docs/local-sql-admin.md) to add a sql user and connection string
+
+### 3. Restore and build
 
 From the repository root:
 
 - `dotnet restore`
 - `dotnet build .\TeamBuilder\TeamBuilder.csproj`
 
-### 3. Run the app
+### 4. Run the app
 
 - `dotnet run --project .\TeamBuilder\TeamBuilder.csproj`
 - Navigate to `https://localhost:7028`
@@ -63,3 +71,4 @@ Development for this application uses agentic AI to help plan, implement, and ve
 - [App Config Setup](docs/app-config-setup.md)
 - [Linux Container Deployment](docs/linux-container-deployment.md)
 - [Pokémon Ranking Logic](docs/pokemon-ranking-logic.md)
+- [Local SQL Admin Setup](docs/local-sql-admin.md)
