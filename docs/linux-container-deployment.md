@@ -8,7 +8,7 @@ The Docker image includes .NET 10, the Linux Playwright driver, matching Chromiu
 
 ## Resource Names
 
-Names follow `[env]-[resource]-teambuilder[hash]`. The four-character hash continues to use the existing subscription ID and salt, so the naming change does not change the hash itself. Shared hosting uses `shared` instead of an application environment.
+Most names follow `[env]-[resource]-teambuilder[hash]`. The SQL database is named `TeamBuilder` on each environment's separate SQL server. The four-character hash continues to use the existing subscription ID and salt, so the naming change does not change the hash itself. Shared hosting uses `shared` instead of an application environment.
 
 Examples for dev with hash `410c`:
 
@@ -24,7 +24,7 @@ Examples for dev with hash `410c`:
 | App Configuration | `dev-config-teambuilder410c` |
 | Key Vault | `dev-kv-teambuilder410c` |
 | SQL server | `dev-sql-teambuilder410c` |
-| SQL database | `dev-db-teambuilder410c` |
+| SQL database | `TeamBuilder` |
 | SQL firewall rule | `dev-firewall-teambuilder410c` |
 | AI Foundry account | `dev-ai-teambuilder410c` |
 | AI model deployment | `dev-model-teambuilder410c` |
@@ -32,6 +32,8 @@ Examples for dev with hash `410c`:
 Azure Container Registry permits only letters and numbers, so its name omits hyphens. Model identifiers, SQL administrator logins, configuration keys, and the external Entra administrator group are not renamed.
 
 Changing these names does not rename or move existing Azure resources. Infrastructure runs target new resource groups and resources, including a new SQL server/database and Key Vault. Migrate database contents, secrets, configuration values, custom domains, and any other required state explicitly before cutover. Old resources remain billable until separately retired. Do not delete the old resource groups as a shortcut for renaming.
+
+The `TeamBuilder` SQL database name is a separate change: the next infrastructure run creates it on the existing environment SQL server if it does not exist and updates the Key Vault connection string to point to it. It does not rename, copy, or delete the previous `[env]-db-teambuilder[hash]` database. The new database is empty until migrations run, and the old database remains billable. Plan application downtime and data migration before switching test or production; run infrastructure to completion before migration because the combined pipeline does not wait for infrastructure. Restart applications as needed to pick up the updated secret.
 
 ## One-Time Migration
 
@@ -47,6 +49,8 @@ Changing these names does not rename or move existing Azure resources. Infrastru
 The build pipeline uses an Ubuntu agent, runs the .NET tests, builds the Docker image, and launches Chromium inside that image before exporting `image.tar`. The image tag is the build ID. Release loads the artifact, pushes the same image to the environment registry, and selects that tag on App Service. Managed identity authenticates image pulls; no registry password is stored on the app.
 
 App Configuration connection strings and labels are supplied through `ConnectionStrings__AppConfiguration` and `ConnectionStrings__Label` app settings. The infrastructure pipeline publishes the SQL and Application Insights Key Vault references with the environment label (`dev`, `test`, or `prod`); existing unlabeled entries are not removed. The application loads unlabeled values first and then overrides them with the selected label. Local runs that need the environment-specific references must select the matching label; the migrator's `Apply local migrations` profile defaults to `local`. Do not commit environment secrets to application settings files or bake them into images. Uploaded collection state remains scoped application state and is not durable across container restarts.
+
+The migrator requires App Configuration and reads its SQL connection string from that store, not from local settings or environment variables. Like the web app, it uses `ConnectionStrings:AppConfiguration` and `ConnectionStrings:Label` as bootstrap settings to locate and select values from the store. For an untargeted `--apply` in Development, if the store has no SQL connection string, the migrator warns and uses the local SQL Server database `TeamBuilder` with integrated security. A configured App Configuration store must load successfully; connection failures do not trigger a fallback. Invalid SQL connection strings do not fall back, and targeted migrations, resets, non-Development runs, and the orchestrator continue to require their configured connections. Migrator `appsettings*.json` files are copied to the local build output but excluded from publish output; do not commit credentials in them.
 
 For local validation with Docker installed:
 

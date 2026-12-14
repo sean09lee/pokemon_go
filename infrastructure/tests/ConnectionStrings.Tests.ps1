@@ -50,7 +50,7 @@ try {
 	$sql = [System.Data.Common.DbConnectionStringBuilder]::new()
 	$sql.set_ConnectionString($global:ConnectionTestSecrets['Sql-ConnectionString'])
 	if ($sql['Password'] -cne $password) { throw 'SQL password was not preserved.' }
-	if ($sql['Database'] -ne 'dev-db-teambuilder24bc') { throw 'Unexpected SQL database.' }
+	if ($sql['Database'] -cne 'TeamBuilder') { throw 'Unexpected SQL database.' }
 	if ($sql['User ID'] -ne 'teambuilderadmin') { throw 'Unexpected SQL user.' }
 	if ($sql['Server'] -ne 'tcp:dev-sql-teambuilder24bc.database.windows.net,1433') { throw 'Unexpected SQL server.' }
 	if ($global:ConnectionTestSecrets['ApplicationInsights-ConnectionString'] -ne $global:ConnectionTestInsights -or
@@ -77,6 +77,10 @@ try {
 	foreach ($environment in @('test', 'prod')) {
 		$global:ConnectionTestCommands.Clear()
 		& $scriptPath -Environment $environment -SqlAdminPassword $password
+		$sql.set_ConnectionString($global:ConnectionTestSecrets['Sql-ConnectionString'])
+		if ($sql['Database'] -cne 'TeamBuilder' -or $sql['Server'] -cne "tcp:$environment-sql-teambuilder24bc.database.windows.net,1433") {
+			throw "Unexpected SQL target for '$environment'."
+		}
 		$references = @($global:ConnectionTestCommands | Where-Object { ($_[0..2] -join ' ') -eq 'appconfig kv set-keyvault' })
 		if ($references.Count -ne 2 -or
 			$global:ConnectionTestReferences["$environment|ApplicationInsights:ConnectionString"] -ne 'https://test-vault.vault.azure.net/secrets/ApplicationInsights-ConnectionString' -or

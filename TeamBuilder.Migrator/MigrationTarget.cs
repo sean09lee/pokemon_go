@@ -11,10 +11,8 @@ public sealed record MigrationTarget(string Environment, string ExpectedServer, 
             throw new InvalidOperationException("Reset is permitted only for dev and test; apply also permits prod.");
 
         var serverPrefix = $"{Environment}-sql-teambuilder";
-        var databasePrefix = $"{Environment}-db-teambuilder";
         if (ExpectedServer is null || !Regex.IsMatch(ExpectedServer, $@"\A{serverPrefix}[0-9a-f]{{4}}\z", RegexOptions.CultureInvariant) ||
-            ExpectedDatabase is null || !ExpectedDatabase.StartsWith(databasePrefix, StringComparison.Ordinal) ||
-            !string.Equals(ExpectedDatabase[databasePrefix.Length..], ExpectedServer[serverPrefix.Length..], StringComparison.Ordinal))
+            !string.Equals(ExpectedDatabase, "TeamBuilder", StringComparison.Ordinal))
             throw new InvalidOperationException("Expected server and database must match the selected environment's infrastructure resource names.");
 
         if (new[] { "master", "model", "msdb", "tempdb", "mssqlsystemresource", "distribution" }.Contains(ExpectedDatabase, StringComparer.OrdinalIgnoreCase))

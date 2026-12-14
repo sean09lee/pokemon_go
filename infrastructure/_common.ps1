@@ -63,7 +63,7 @@ function Get-InfraNames {
         KeyVault      = "$Environment-kv-teambuilder$unique"
         StorageAccount = "${Environment}stateambuilder$unique"
         SqlServer     = "$Environment-sql-teambuilder$unique"
-        SqlDatabase   = "$Environment-db-teambuilder$unique"
+        SqlDatabase   = 'TeamBuilder'
         SqlFirewallRule = "$Environment-firewall-teambuilder$unique"
         SqlAdminUser  = 'teambuilderadmin'
         AiFoundry     = "$Environment-ai-teambuilder$unique"
