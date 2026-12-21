@@ -16,7 +16,7 @@ jobs:
   process-story:
     # Enable only after the PM agent and authenticated endpoint are ready.
     if: ${{ vars.PM_INTEGRATION_READY == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, pokemon-local]
     timeout-minutes: 15
     steps:
       - name: Select and process one story
