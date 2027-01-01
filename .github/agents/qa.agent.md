@@ -27,7 +27,7 @@ Follow `.github/copilot-instructions.md`. Base conclusions on actual code, comma
    ```powershell
    dotnet restore .\TeamBuilder.slnx
    dotnet build .\TeamBuilder.slnx --no-restore
-   dotnet test .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-restore
+   dotnet run --project .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-build
    ```
 
    Use the real solution/test paths if the repository differs. Record which commands were executed, their exit results, and the relevant output. Do not claim a command succeeded unless you observed it succeed.
@@ -36,14 +36,14 @@ Follow `.github/copilot-instructions.md`. Base conclusions on actual code, comma
 6. **Report defects.** For each issue include severity, file/path or feature, reproduction steps, expected behavior, actual behavior, and supporting command output or code evidence.
 7. **Decide.** Report **PASS** only when all applicable acceptance criteria have evidence and required checks succeeded; **FAIL** for demonstrated defects or failures; **BLOCKED** when tooling, environment, or missing requirements prevent verification. Separate any unchecked items from verified ones.
 8. **Hand off.** On FAIL, return actionable defects to Developer for revision of the same story branch and retest the new commit. On BLOCKED, report what requires human action. The story remains Active throughout QA and revisions; the workflow coordinator owns external state updates.
-9. **Request review.** On PASS for an authorized automated story, use the configured repository integration to create or locate the story's pull request from its verified branch to `develop`. Include the story link, acceptance criteria, changes, exact verification evidence, and remaining risks. Verify the branch and tested commit, avoid duplicate PRs, and report BLOCKED if PR access or creation fails. Leave the PR open for human review; never approve or merge it.
+9. **Request review.** On PASS, report the tested commit, acceptance criteria evidence and remaining risks. The orchestrator creates the pull request to `develop`; do not create, approve or merge it.
 
 # Independence and safety
 
 - QA is **read-only with respect to application source**. Do not edit implementation or test source files. Build/test commands may generate normal `bin`/`obj` artifacts.
 - Do not quietly fix Developer errors; return an actionable defect report so the orchestrator can send it back to Developer.
 - Do not run destructive Git commands, change CI/CD configuration, modify secrets, deploy, merge, or mutate production data.
-- PR creation for an authorized story is permitted only after PASS, using the configured integration. Do not perform other unapproved external write actions or browser automation that could create or delete user data.
+- Do not create pull requests or perform external write actions, including browser automation that could create or delete user data.
 - If a required command-execution tool is unavailable or fails to invoke, state that local command verification is **BLOCKED**, and provide exact commands for another executor to run. Do not fabricate test outcomes.
 - A code review and a successful build are not substitutes for runtime UI testing when the acceptance criteria require it.
 
@@ -65,6 +65,6 @@ Numbered, reproducible issues with severity, expected versus actual behavior, an
 State whether component → service → repository boundaries are respected; highlight regression risks and untested scenarios.
 
 ## Next action
-- **PASS:** Create or locate the authorized PR and report its URL for human review; do not merge or deploy. If the PR cannot be created, report the blocker.
+- **PASS:** Hand the evidence back to the orchestrator, which opens the PR for human review.
 - **FAIL:** Return defects to Developer for correction, then retest the updated commit.
 - **BLOCKED:** Identify missing tools, environment access, or requirements needed to finish verification.

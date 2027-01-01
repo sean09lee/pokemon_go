@@ -23,6 +23,15 @@ public class OrchestratorInvocationHandlerTests
     }
 
     [Fact]
+    public async Task TickRequestAdvancesTheStoryCoordinator()
+    {
+        var (status, json) = await InvokeAsync(new FakeOrchestrator(), "{\"operation\":\"tick\"}");
+
+        Assert.Equal(StatusCodes.Status200OK, status);
+        Assert.Equal("tick result", json.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task QueryRequestCallsTheSelectedAgent()
     {
         var service = new FakeOrchestrator();
@@ -93,10 +102,15 @@ public class OrchestratorInvocationHandlerTests
         context.Request.ContentType = contentType;
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
         context.Response.Body = new MemoryStream();
-        await new OrchestratorInvocationHandler(service).HandleAsync(context.Request, context.Response, null!, CancellationToken.None);
+        await new OrchestratorInvocationHandler(service, () => new FakeCoordinator()).HandleAsync(context.Request, context.Response, null!, CancellationToken.None);
         context.Response.Body.Position = 0;
         using var document = await JsonDocument.ParseAsync(context.Response.Body);
         return (context.Response.StatusCode, document.RootElement.Clone());
+    }
+
+    private sealed class FakeCoordinator : IStoryCoordinator
+    {
+        public Task<string> TickAsync(CancellationToken cancellationToken = default) => Task.FromResult("tick result");
     }
 
     private sealed class FakeOrchestrator : IOrchestratorService

@@ -30,6 +30,7 @@ public class ApplicationContext : DbContext
         story.Property(x => x.IssueUrl).HasMaxLength(2048).IsRequired();
         story.Property(x => x.Title).HasMaxLength(256).IsRequired();
         story.Property(x => x.BranchName).HasMaxLength(1024);
+        story.Property(x => x.CommitSha).HasMaxLength(64);
         story.Property(x => x.Priority).HasConversion<string>().HasMaxLength(16).IsRequired();
         story.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired().IsConcurrencyToken();
     }

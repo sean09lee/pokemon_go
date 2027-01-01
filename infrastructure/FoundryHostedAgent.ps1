@@ -5,7 +5,11 @@ param(
     [ValidateSet('dev', 'test', 'prod')]
     [string]$Environment,
     [Parameter(Mandatory)]
-    [string]$ImageUri
+    [string]$ImageUri,
+    [ValidatePattern('^[A-Za-z0-9-]+$')]
+    [string]$GitHubOwner = 'sean09lee',
+    [ValidatePattern('^[A-Za-z0-9_.-]+$')]
+    [string]$GitHubRepository = 'pokemon_go'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,13 +90,22 @@ function Set-AgentVersion {
     $null = Invoke-FoundryRequest -Method PATCH -Url "$baseUrl/agents/$($agentName)?api-version=v1" -Body $body -MergePatch
 }
 
+$vaultJson = az keyvault show --name $names.KeyVault --resource-group $names.ResourceGroup -o json
+if ($LASTEXITCODE -ne 0) { throw 'Key Vault not found. Run the infrastructure pipeline first.' }
+$vault = $vaultJson | ConvertFrom-Json
+
 $definition = @{
     kind = 'hosted'
     container_configuration = @{ image = $ImageUri }
     cpu = '1'
     memory = '2Gi'
     protocol_versions = @(@{ protocol = 'invocations'; version = '2.0.0' })
-    environment_variables = @{ Foundry__ModelDeployment = $names.HostedModel }
+    environment_variables = @{
+        Foundry__ModelDeployment = $names.HostedModel
+        KeyVault__Uri = $vault.properties.vaultUri
+        GitHub__Owner = $GitHubOwner
+        GitHub__Repository = $GitHubRepository
+    }
 }
 if ($agent) {
     $agentDetails = Invoke-FoundryRequest -Method GET -Url "$baseUrl/agents/$($agentName)?api-version=v1"
@@ -147,4 +160,12 @@ finally {
 }
 
 Set-AgentVersion -Version $version
+
+# The agent's own identity exists only after creation. Grant it just the two secrets it reads.
+$agentDetails = Invoke-FoundryRequest -Method GET -Url "$baseUrl/agents/$($agentName)?api-version=v1"
+$agentPrincipalId = $agentDetails.instance_identity.principal_id
+if ([string]::IsNullOrWhiteSpace($agentPrincipalId)) { throw 'Foundry did not return the agent identity, so Key Vault access could not be granted.' }
+foreach ($secret in @('Sql-ConnectionString', 'GitHub-OrchestratorToken')) {
+    Ensure-RoleAssignment -Scope "$($vault.id)/secrets/$secret" -RoleName 'Key Vault Secrets User' -AssigneeObjectId $agentPrincipalId -PrincipalType ServicePrincipal -AssigneeDisplayName "hosted agent '$agentName'"
+}
 Write-Host "Foundry hosted agent '$agentName' version '$version' passed its model invocation check and is active at $baseUrl/agents/$agentName/endpoint/protocols/invocations."

@@ -1,5 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using TeamBuilder.Configurations.Extensions;
+using TeamBuilder.Orchestrator.Configuration;
 using TeamBuilder.Data.Context;
 using TeamBuilder.Data.Contracts;
 using TeamBuilder.Data.Repositories;
@@ -22,15 +22,17 @@ public static class OrchestratorRegistration
         services.AddScoped<IOrchestratorService, OrchestratorService>();
         services.AddDbContext<ApplicationContext>((provider, options) =>
         {
-            var configuration = provider.GetRequiredService<IConfiguration>();
-            var connectionString = configuration.GetConnectionString();
-            options.UseSqlServer(connectionString);
+            options.UseSqlServer(provider.GetRequiredService<OrchestratorSecrets>().GetSqlConnectionString());
         });
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IStoryRepository, StoryRepository>();
         services.AddScoped<IStoryService, StoryService>();
-        services.AddScoped<IStoryWorkflow, StoryWorkflow>();
-        services.AddScoped<IStoryAgentExecutor, UnconfiguredStoryAgentExecutor>();
+        services.AddSingleton<OrchestratorSecrets>();
+        services.AddSingleton(provider => GitHubOptions.From(provider.GetRequiredService<IConfiguration>()));
+        services.AddHttpClient<IGitHubClient, GitHubClient>();
+        services.AddScoped<IStoryCoordinator, StoryCoordinator>();
+        // Deferred so that other operations do not require story storage or GitHub configuration.
+        services.AddScoped<Func<IStoryCoordinator>>(provider => provider.GetRequiredService<IStoryCoordinator>);
 
         // Register agents (Scoped for Foundry AIAgent lifecycle)
         services.AddScoped<IQAAgent, QAAgent>();

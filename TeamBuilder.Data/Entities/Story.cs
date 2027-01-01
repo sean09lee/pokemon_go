@@ -15,6 +15,8 @@ public class Story
     public StoryPriority Priority { get; set; }
     public StoryStatus Status { get; set; }
     public string? HandoffNotes { get; set; }
+    public string? AcceptanceCriteria { get; set; }
+    public string? CommitSha { get; set; }
     public int RevisionCount { get; set; }
     public Guid? ClaimToken { get; set; }
     public DateTimeOffset? ClaimExpiresAt { get; set; }

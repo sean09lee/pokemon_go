@@ -1,0 +1,46 @@
+name: Orchestrator tick
+
+# Only wakes the Foundry-hosted orchestrator, which manages handoffs. Story state is stored in the database.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Agent step]
+    types: [completed]
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: orchestrator-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    if: ${{ vars.ORCHESTRATOR_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Invoke the orchestrator
+        shell: pwsh
+        env:
+          INVOCATIONS_URL: ${{ vars.ORCHESTRATOR_INVOCATIONS_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = [Uri]$env:INVOCATIONS_URL
+          if ($url.Scheme -ne 'https' -or -not $url.Host.EndsWith('.services.ai.azure.com')) {
+            throw 'Set ORCHESTRATOR_INVOCATIONS_URL to the Foundry invocations URL.'
+          }
+          $token = az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to get a Foundry token.' }
+          Write-Host "::add-mask::$token"
+          $response = Invoke-RestMethod -Method Post -Uri $url -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -Body '{"operation":"tick"}' -TimeoutSec 300
+          if (-not $response.success) { throw 'The orchestrator did not report success.' }
+          Write-Host $response.message

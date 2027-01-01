@@ -32,7 +32,7 @@ Follow `.github/copilot-instructions.md` and the repository's actual code and te
    ```powershell
    dotnet restore .\TeamBuilder.slnx
    dotnet build .\TeamBuilder.slnx --no-restore
-   dotnet test .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-restore
+   dotnet run --project .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-build
    ```
 
    Follow the current solution layout if it differs. Capture real exit status and relevant output; do not infer success from code inspection.

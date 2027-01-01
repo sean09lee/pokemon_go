@@ -4,7 +4,9 @@ using TeamBuilder.Orchestrator.Contracts;
 
 namespace TeamBuilder.Orchestrator.Hosting;
 
-public sealed class OrchestratorInvocationHandler(IOrchestratorService orchestrator) : InvocationHandler
+public sealed class OrchestratorInvocationHandler(
+    IOrchestratorService orchestrator,
+    Func<IStoryCoordinator> coordinator) : InvocationHandler
 {
     public override async Task HandleAsync(
         HttpRequest request,
@@ -32,7 +34,11 @@ public sealed class OrchestratorInvocationHandler(IOrchestratorService orchestra
         }
 
         string result;
-        if (input?.Operation == "feature" && !string.IsNullOrWhiteSpace(input.Message))
+        if (input?.Operation == "tick")
+        {
+            result = await coordinator().TickAsync(cancellationToken);
+        }
+        else if (input?.Operation == "feature" && !string.IsNullOrWhiteSpace(input.Message))
         {
             result = await orchestrator.ExecuteFeatureWorkflowAsync(input.Message);
         }
@@ -52,7 +58,7 @@ public sealed class OrchestratorInvocationHandler(IOrchestratorService orchestra
         else
         {
             response.StatusCode = StatusCodes.Status400BadRequest;
-            await response.WriteAsJsonAsync(new { error = "Specify operation 'feature' with message, or 'query' with agent and query." }, cancellationToken);
+            await response.WriteAsJsonAsync(new { error = "Specify operation 'tick', 'feature' with message, or 'query' with agent and query." }, cancellationToken);
             return;
         }
 
