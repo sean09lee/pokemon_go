@@ -46,7 +46,13 @@ try {
 	foreach ($setting in $settings) {
 		$current = az keyvault secret show --vault-name $names.KeyVault --name $setting.Secret --query value -o tsv 2>$null
 		if ($LASTEXITCODE -ne 0 -or $current -cne $setting.Value) {
-			az keyvault secret set --vault-name $names.KeyVault --name $setting.Secret --value $setting.Value --output none 2>$null
+			# Passed as a file so that cmd.exe (az.cmd) cannot alter the password or connection string.
+			$secretFile = Join-Path ([System.IO.Path]::GetTempPath()) "secret-$([guid]::NewGuid())"
+			try {
+				[System.IO.File]::WriteAllText($secretFile, $setting.Value)
+				az keyvault secret set --vault-name $names.KeyVault --name $setting.Secret --value "@$secretFile" --output none 2>$null
+			}
+			finally { Remove-Item -LiteralPath $secretFile -Force -ErrorAction SilentlyContinue }
 			if ($LASTEXITCODE -ne 0) { throw "Failed to store secret '$($setting.Secret)'. Check the deployment identity's Key Vault Secrets Officer permission." }
 		}
 		$secretUri = "$($vaultUri.TrimEnd('/'))/secrets/$($setting.Secret)"

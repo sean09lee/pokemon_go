@@ -23,7 +23,9 @@ function az {
 		'^keyvault secret set ' {
 			if ($global:ConnectionTestDenyWrite) { $global:LASTEXITCODE = 1; return }
 			$name = $args[[array]::IndexOf($args, '--name') + 1]
-			$global:ConnectionTestSecrets[$name] = $args[[array]::IndexOf($args, '--value') + 1]
+			$value = $args[[array]::IndexOf($args, '--value') + 1]
+			if (-not $value.StartsWith('@')) { throw 'Secret values must be passed as a file.' }
+			$global:ConnectionTestSecrets[$name] = [System.IO.File]::ReadAllText($value.Substring(1))
 			return
 		}
 		'^appconfig kv set-keyvault ' {
@@ -44,7 +46,7 @@ function az {
 	}
 }
 try {
-	$password = 'test;"password''with=characters'
+	$password = 'test;"password''with=characters^&|<>%!'
 	$global:ConnectionTestReferences['|ConnectionStrings:SqlConnectionString'] = 'existing-unlabeled-reference'
 	& $scriptPath -Environment dev -SqlAdminPassword $password
 	$sql = [System.Data.Common.DbConnectionStringBuilder]::new()
