@@ -108,10 +108,9 @@ else {
     Write-Host "No drift detected on model deployment '$desiredDeployment'."
 }
 
-# --- Seed the AIAdvisor settings in App Configuration so the app needs no manual setup ---
-# Advisor defaults use the null label in each environment's store. Key auth works because the app itself
-# connects via a connection string (local auth stays enabled on the store).
+# --- Seed environment-specific AIAdvisor settings in the shared App Configuration store ---
 $appConfig = $names.AppConfig
+$label = $Environment.ToLowerInvariant()
 $endpoint = (az cognitiveservices account show --name $aiFoundry --resource-group $rg --query properties.endpoint -o tsv)
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($endpoint)) { throw "Failed to resolve the endpoint of Azure AI Foundry resource '$aiFoundry'." }
 
@@ -122,19 +121,19 @@ $aiSettings = @(
 )
 
 foreach ($setting in $aiSettings) {
-    $current = (az appconfig kv show --name $appConfig --key $setting.Key --auth-mode key --query value -o tsv 2>$null)
+    $current = (az appconfig kv show --name $appConfig --key $setting.Key --label $label --auth-mode key --query value -o tsv 2>$null)
     if ($LASTEXITCODE -eq 0 -and $current -eq $setting.Value) {
-        Write-Host "App Configuration key '$($setting.Key)' (no label) is up to date."
+        Write-Host "App Configuration key '$($setting.Key)' ($label) is up to date."
         continue
     }
 
-    Write-Host "Setting App Configuration key '$($setting.Key)' (no label)..."
-    az appconfig kv set --name $appConfig --key $setting.Key --value $setting.Value --auth-mode key --yes --output none
+    Write-Host "Setting App Configuration key '$($setting.Key)' ($label)..."
+    az appconfig kv set --name $appConfig --key $setting.Key --label $label --value $setting.Value --auth-mode key --yes --output none
     if ($LASTEXITCODE -ne 0) { throw "Failed to set App Configuration key '$($setting.Key)'." }
 }
 
 $keyVault = $names.KeyVault
-$secretName = 'AIAdvisor-ApiKey'
+$secretName = "$label-AIAdvisor-ApiKey"
 $apiKey = az cognitiveservices account keys list --name $aiFoundry --resource-group $rg --query key1 -o tsv 2>$null
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($apiKey)) {
     throw "Failed to retrieve the API key for '$aiFoundry'. The pipeline identity needs Microsoft.CognitiveServices/accounts/listKeys/action."
@@ -142,20 +141,25 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($apiKey)) {
 if ($env:TF_BUILD -eq 'True') { Write-Host "##vso[task.setsecret]$apiKey" }
 
 try {
-    $vaultUri = az keyvault show --name $keyVault --resource-group $rg --query properties.vaultUri -o tsv
+    $vaultUri = az keyvault show --name $keyVault --resource-group $names.PlanResourceGroup --query properties.vaultUri -o tsv
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($vaultUri)) { throw "Failed to resolve Key Vault '$keyVault'." }
     $currentSecret = az keyvault secret show --vault-name $keyVault --name $secretName --query value -o tsv 2>$null
     if ($LASTEXITCODE -ne 0 -or $currentSecret -cne $apiKey) {
-        az keyvault secret set --vault-name $keyVault --name $secretName --value $apiKey --output none 2>$null
+        $secretFile = Join-Path ([System.IO.Path]::GetTempPath()) "secret-$([guid]::NewGuid())"
+        try {
+            [System.IO.File]::WriteAllText($secretFile, $apiKey)
+            az keyvault secret set --vault-name $keyVault --name $secretName --file $secretFile --tags "environment=$label" --output none 2>$null
+        }
+        finally { Remove-Item -LiteralPath $secretFile -Force -ErrorAction SilentlyContinue }
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to store the AI API key in '$keyVault'. Grant the pipeline identity Key Vault Secrets Officer on this vault and allow RBAC propagation before rerunning."
         }
     }
 
     $secretUri = "$($vaultUri.TrimEnd('/'))/secrets/$secretName"
-    az appconfig kv set-keyvault --name $appConfig --key 'AIAdvisor:ApiKey' --secret-identifier $secretUri --auth-mode key --yes --output none
+    az appconfig kv set-keyvault --name $appConfig --key 'AIAdvisor:ApiKey' --label $label --secret-identifier $secretUri --auth-mode key --yes --output none
     if ($LASTEXITCODE -ne 0) { throw "Failed to configure the AIAdvisor:ApiKey Key Vault reference in '$appConfig'." }
-    Write-Host 'Configured AIAdvisor:ApiKey as a Key Vault reference (no label).'
+    Write-Host "Configured AIAdvisor:ApiKey as a Key Vault reference ($label)."
 }
 finally {
     $apiKey = $null

@@ -143,7 +143,7 @@ Write-Host "Checking ML Workspace '$workspace'..."
 $existingWorkspace = Get-AzResourceOrNull "az ml workspace show --name $workspace --resource-group $rg"
 
 # Verify existing Key Vault exists (created by KeyVault.ps1)
-$existingKv = Get-AzResourceOrNull "az keyvault show --name $keyVault --resource-group $rg"
+$existingKv = Get-AzResourceOrNull "az keyvault show --name $keyVault --resource-group $($names.PlanResourceGroup)"
 if ($null -eq $existingKv) {
     throw "Key Vault '$keyVault' not found. Run the KeyVault.ps1 infrastructure step first."
 }
@@ -168,7 +168,7 @@ if ($null -eq $existingAppInsights) {
 }
 
 # Get the Key Vault resource ID
-$kvResourceId = az keyvault show --name $keyVault --resource-group $rg --query id -o tsv
+$kvResourceId = az keyvault show --name $keyVault --resource-group $names.PlanResourceGroup --query id -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($kvResourceId)) {
     throw "Failed to retrieve Key Vault '$keyVault' resource ID."
 }
@@ -289,7 +289,7 @@ if ([string]::IsNullOrWhiteSpace($workspacePrincipalId)) {
     throw "Failed to retrieve ML Workspace '$workspace' managed identity principal ID. Workspace may not have a system-assigned identity yet."
 }
 
-$keyVaultScope = az keyvault show --name $keyVault --resource-group $rg --query id -o tsv
+$keyVaultScope = az keyvault show --name $keyVault --resource-group $names.PlanResourceGroup --query id -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($keyVaultScope)) {
     throw "Failed to retrieve Key Vault '$keyVault' resource ID."
 }

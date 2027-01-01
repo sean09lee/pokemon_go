@@ -32,14 +32,9 @@ Keep `run.cmd` running. If you install it as a service instead, run the service 
 
 ### 2. GitHub token for the orchestrator
 
-Create a fine-grained personal access token for this repository only: **Actions**, **Issues** and **Pull requests** read and write, **Contents** read. Store it in the environment's Key Vault without putting it in shell history:
+Create a fine-grained personal access token for this repository only: **Actions**, **Issues** and **Pull requests** read and write, **Contents** read. In the shared Key Vault, create `<environment>-GitHub-OrchestratorToken` (for example `dev-GitHub-OrchestratorToken`) and tag it `environment=dev` using the Azure portal. Repeat for each environment that runs the orchestrator; do not put the token in a command line or shell history.
 
-```powershell
-$token = Read-Host 'GitHub token' -MaskInput
-az keyvault secret set --vault-name <key-vault> --name GitHub-OrchestratorToken --value $token --output none
-```
-
-The vault must already contain `Sql-ConnectionString` (created by `infrastructure\ConnectionStrings.ps1`).
+The same vault must contain `<environment>-Sql-ConnectionString`, created and tagged by `infrastructure\ConnectionStrings.ps1`. See [App Configuration setup](app-config-setup.md) for shared-store migration and isolation.
 
 ### 3. Database
 

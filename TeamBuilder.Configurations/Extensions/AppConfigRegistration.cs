@@ -14,9 +14,8 @@ public static class AppConfigRegistration
         var connectionString = configuration.GetConnectionString(ServiceConstants.AppConfiguration);
         var configLabel = configuration.GetConnectionString(ServiceConstants.Label);
         var label = string.IsNullOrWhiteSpace(configLabel) ?
-            ServiceConstants.Local.ToLower() :
-            configLabel!.ToLower();
-        var exclude = label.Equals(ServiceConstants.Local, StringComparison.CurrentCultureIgnoreCase);
+            ServiceConstants.Local.ToLowerInvariant() :
+            configLabel.ToLowerInvariant();
 
         // Only running locally do we skip Managed Identity/Environment/Workload-Identity
         // probes, since they just time out before falling through to
@@ -36,11 +35,10 @@ public static class AppConfigRegistration
         {
             options.Connect(connectionString)
                 .ConfigureKeyVault(kv => kv.SetCredential(credential))
-                .Select(KeyFilter.Any, LabelFilter.Null)
                 .Select(KeyFilter.Any, label)
                 .ConfigureRefresh(refresh =>
                 {
-                    refresh.Register(ServiceConstants.Refresh, refreshAll: true);
+                    refresh.Register(ServiceConstants.Refresh, label, refreshAll: true);
                     refresh.SetRefreshInterval(TimeSpan.FromMinutes(5));
                 });
         });

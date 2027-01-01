@@ -7,6 +7,11 @@ $global:SoftDeleteRequests = 0
 function az {
     $command = $args -join ' '
     $global:LASTEXITCODE = 0
+    if ($args[0] -eq 'keyvault' -and $args[1] -eq 'show' -and
+        ($args[[array]::IndexOf($args, '--name') + 1] -ne 'shared-kv-team24bc' -or
+         $args[[array]::IndexOf($args, '--resource-group') + 1] -ne 'shared-rg-teambuilder24bc')) {
+        throw 'Workspace must resolve the shared Key Vault in the shared resource group.'
+    }
     switch -Regex ($command) {
         '^account show --query id' { return '00000000-0000-0000-0000-000000000000' }
         '^cloud show --query endpoints.resourceManager' { return 'https://management.azure.com/' }

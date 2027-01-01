@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/_common.ps1"
 
 $names = Get-InfraNames -Environment $Environment
-$rg = $names.ResourceGroup
+$rg = $names.PlanResourceGroup
 $keyVault = $names.KeyVault
 
 # Hardcoded desired state
@@ -110,7 +110,7 @@ Ensure-RoleAssignment -Scope $keyVaultScope -RoleName 'Key Vault Secrets Officer
 
 # --- RBAC: grant the web app's managed identity read access to secrets ---
 $webApp = $names.WebApp
-$webAppPrincipalId = Get-WebAppPrincipalId -WebAppName $webApp -ResourceGroup $rg
+$webAppPrincipalId = Get-WebAppPrincipalId -WebAppName $webApp -ResourceGroup $names.ResourceGroup
 if ($null -eq $webAppPrincipalId) {
     Write-Warning "Web app '$webApp' does not have a managed identity yet. Skipping Key Vault access grant; re-run this script after the web app's identity is assigned."
 }

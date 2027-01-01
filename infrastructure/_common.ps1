@@ -59,8 +59,8 @@ function Get-InfraNames {
         Registry      = "${Environment}acrteambuilder$unique"
         AppInsights   = "$Environment-insights-teambuilder$unique"
         LogAnalytics  = "$Environment-logs-teambuilder$unique"
-        AppConfig     = "$Environment-config-teambuilder$unique"
-        KeyVault      = "$Environment-kv-teambuilder$unique"
+        AppConfig     = "shared-config-teambuilder$unique"
+        KeyVault      = "shared-kv-team$unique"
         StorageAccount = "${Environment}stateambuilder$unique"
         SqlServer     = "$Environment-sql-teambuilder$unique"
         SqlDatabase   = 'TeamBuilder'

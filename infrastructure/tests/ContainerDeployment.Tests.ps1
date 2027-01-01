@@ -30,8 +30,8 @@ foreach ($environment in @('dev', 'test', 'prod')) {
     $names = Get-InfraNames -Environment $environment
     $resources = @{
         ResourceGroup = 'rg'; WebApp = 'web'; AppInsights = 'insights'
-        LogAnalytics = 'logs'; AppConfig = 'config'; KeyVault = 'kv'
-        SqlServer = 'sql'; SqlDatabase = 'db'; SqlFirewallRule = 'firewall'
+        LogAnalytics = 'logs'
+        SqlServer = 'sql'; SqlFirewallRule = 'firewall'
         AiFoundry = 'ai'; AiDeployment = 'model'
     }
     foreach ($resource in $resources.Keys) {
@@ -41,6 +41,9 @@ foreach ($environment in @('dev', 'test', 'prod')) {
     }
     if ($names.Plan -ne 'shared-plan-teambuilder410c' -or
         $names.PlanResourceGroup -ne 'shared-rg-teambuilder410c' -or
+        $names.AppConfig -ne 'shared-config-teambuilder410c' -or
+        $names.KeyVault -ne 'shared-kv-team410c' -or
+        $names.SqlDatabase -ne 'TeamBuilder' -or
         $names.Registry -ne "${environment}acrteambuilder410c" -or
         $names.Registry -notmatch '^[a-z0-9]{5,50}$' -or
         $names.KeyVault.Length -gt 24) {
@@ -213,6 +216,36 @@ if ($combined -notmatch '(?s)artifactSource: current.*artifactPath: ''\$\(Pipeli
     throw 'Release pipelines must select the matching artifact source, path, and build ID.'
 }
 
+$global:ConfigTestCommands = [System.Collections.Generic.List[object]]::new()
+$originalConfigAdminGroup = $env:ADMIN_GROUP_OBJECT_ID
+$env:ADMIN_GROUP_OBJECT_ID = '33333333-3333-3333-3333-333333333333'
+function az {
+    $global:ConfigTestCommands.Add(@($args))
+    $global:LASTEXITCODE = 0
+    switch -Regex ($args -join ' ') {
+        '^account show ' { return '00000000-0000-0000-0000-000000000000' }
+        '^provider show ' { return 'Registered' }
+        '^appconfig show .*--query id' { return '/subscriptions/test/resourceGroups/shared-rg-teambuilder24bc/providers/Microsoft.AppConfiguration/configurationStores/shared-config-teambuilder24bc' }
+        '^appconfig show ' { return '{"sku":{"name":"Standard"}}' }
+        '^webapp identity show ' { return '11111111-1111-1111-1111-111111111111' }
+        '^role assignment list ' { return '/existing/assignment' }
+        default { throw "Unexpected Azure operation: $($args -join ' ')" }
+    }
+}
+try {
+    foreach ($environment in @('dev', 'test', 'prod')) {
+        $global:ConfigTestCommands.Clear()
+        & "$repoRoot/infrastructure/AppConfiguration.ps1" -Environment $environment
+        $lookups = @($global:ConfigTestCommands | Where-Object { $_[0] -eq 'appconfig' -and $_[1] -eq 'show' })
+        if ($lookups.Count -lt 2 -or @($lookups | Where-Object { $_[[array]::IndexOf($_, '--name') + 1] -ne 'shared-config-teambuilder24bc' -or $_[[array]::IndexOf($_, '--resource-group') + 1] -ne 'shared-rg-teambuilder24bc' }).Count -ne 0) { throw 'App Configuration was not resolved in the shared resource group.' }
+        if (-not ($global:ConfigTestCommands | Where-Object { $_[0] -eq 'webapp' -and $_ -contains "$environment-web-teambuilder24bc" -and $_ -contains "$environment-rg-teambuilder24bc" })) { throw "Web app identity was not resolved in $environment." }
+    }
+}
+finally {
+    Remove-Item Function:az
+    Remove-Variable ConfigTestCommands -Scope Global
+    $env:ADMIN_GROUP_OBJECT_ID = $originalConfigAdminGroup
+}
 $global:VaultTestCommands = [System.Collections.Generic.List[object]]::new()
 $global:VaultTestPrincipal = '22222222-2222-2222-2222-222222222222'
 $global:VaultTestAssigned = $false
@@ -231,7 +264,7 @@ function az {
         '^account show --query user.type' { return 'servicePrincipal' }
         '^account show ' { return '00000000-0000-0000-0000-000000000000' }
         '^provider show ' { return 'Registered' }
-        '^keyvault show .*--query id' { return '/subscriptions/test/resourceGroups/dev-rg-teambuilder24bc/providers/Microsoft.KeyVault/vaults/dev-kv-teambuilder24bc' }
+        '^keyvault show .*--query id' { return '/subscriptions/test/resourceGroups/shared-rg-teambuilder24bc/providers/Microsoft.KeyVault/vaults/shared-kv-team24bc' }
         '^keyvault show ' { return '{"properties":{"sku":{"name":"standard"},"enableRbacAuthorization":true,"softDeleteRetentionInDays":90}}' }
         '^webapp identity show ' { return '11111111-1111-1111-1111-111111111111' }
         '^role assignment list ' {
@@ -244,12 +277,16 @@ function az {
 }
 try {
     & "$repoRoot/infrastructure/KeyVault.ps1" -Environment dev
+    $vaultLookups = @($global:VaultTestCommands | Where-Object { $_[0] -eq 'keyvault' -and $_[1] -eq 'show' })
+    if ($vaultLookups.Count -eq 0 -or @($vaultLookups | Where-Object { $_[[array]::IndexOf($_, '--name') + 1] -ne 'shared-kv-team24bc' -or $_[[array]::IndexOf($_, '--resource-group') + 1] -ne 'shared-rg-teambuilder24bc' }).Count -ne 0) { throw 'Vault lookup did not use the shared resource group and name.' }
+    $identityLookups = @($global:VaultTestCommands | Where-Object { $_[0] -eq 'webapp' -and $_[1] -eq 'identity' })
+    if (-not ($identityLookups | Where-Object { $_ -contains 'dev-web-teambuilder24bc' -and $_ -contains 'dev-rg-teambuilder24bc' })) { throw 'Dev web app identity must use its environment resource group.' }
     $assignment = @($global:VaultTestCommands | Where-Object { ($_[0..2] -join ' ') -eq 'role assignment create' })
     if ($assignment.Count -ne 1 -or
         $assignment[0][[array]::IndexOf($assignment[0], '--assignee-object-id') + 1] -ne $global:VaultTestPrincipal -or
         $assignment[0][[array]::IndexOf($assignment[0], '--role') + 1] -ne 'Key Vault Secrets Officer' -or
         $assignment[0][[array]::IndexOf($assignment[0], '--assignee-principal-type') + 1] -ne 'ServicePrincipal' -or
-        $assignment[0][[array]::IndexOf($assignment[0], '--scope') + 1] -notmatch '/vaults/dev-kv-teambuilder24bc$') {
+        $assignment[0][[array]::IndexOf($assignment[0], '--scope') + 1] -notmatch '/vaults/shared-kv-team24bc$') {
         throw 'Pipeline identity was not granted vault-scoped Key Vault Secrets Officer using its object ID.'
     }
     $global:VaultTestCommands.Clear()
@@ -266,17 +303,24 @@ finally {
 
 $global:AiTestCommands = [System.Collections.Generic.List[object]]::new()
 $global:AiTestSettings = @{}
-$global:AiTestSecret = $null
+$global:AiTestSecrets = @{}
+$global:AiTestEnvironment = 'dev'
 $global:AiTestKey = 'fake-foundry-key-for-tests'
 $global:AiTestDenySecretWrite = $false
 function az {
     $command = $args -join ' '
     $global:AiTestCommands.Add(@($args))
     $global:LASTEXITCODE = 0
+    if ($args[0] -eq 'keyvault') {
+        $option = if ($args[1] -eq 'secret') { '--vault-name' } else { '--name' }
+        if ($args[[array]::IndexOf($args, $option) + 1] -ne 'shared-kv-team24bc') { throw 'Incorrect shared Key Vault.' }
+        if ($args[1] -eq 'show' -and $args[[array]::IndexOf($args, '--resource-group') + 1] -ne 'shared-rg-teambuilder24bc') { throw 'Incorrect Key Vault resource group.' }
+    }
+    if ($args[0] -eq 'appconfig' -and $args[[array]::IndexOf($args, '--name') + 1] -ne 'shared-config-teambuilder24bc') { throw 'Incorrect shared App Configuration.' }
     switch -Regex ($command) {
         '^account show ' { return '00000000-0000-0000-0000-000000000000' }
         '^provider show ' { return 'Registered' }
-        '^cognitiveservices account show .*--query id' { return '/subscriptions/test/resourceGroups/dev-rg-teambuilder24bc/providers/Microsoft.CognitiveServices/accounts/dev-ai-teambuilder24bc' }
+        '^cognitiveservices account show .*--query id' { return "/subscriptions/test/resourceGroups/$global:AiTestEnvironment-rg-teambuilder24bc/providers/Microsoft.CognitiveServices/accounts/$global:AiTestEnvironment-ai-teambuilder24bc" }
         '^cognitiveservices account show .*--query properties.endpoint' { return 'https://example.invalid/' }
         '^cognitiveservices account show ' { return '{"kind":"AIServices","sku":{"name":"S0"}}' }
         '^cognitiveservices account deployment show ' { return '{"properties":{"model":{"name":"Ministral-3B","version":"1"}},"sku":{"name":"GlobalStandard"}}' }
@@ -285,18 +329,23 @@ function az {
         '^role assignment list ' { return '/existing/ai-user-assignment' }
         '^keyvault show ' { return 'https://test-vault.vault.azure.net/' }
         '^keyvault secret show ' {
-            if ($null -eq $global:AiTestSecret) { $global:LASTEXITCODE = 1; return }
-            return $global:AiTestSecret
+            $name = $args[[array]::IndexOf($args, '--name') + 1]
+            if (-not $global:AiTestSecrets.ContainsKey($name)) { $global:LASTEXITCODE = 1; return }
+            return $global:AiTestSecrets[$name]
         }
         '^keyvault secret set ' {
             if ($global:AiTestDenySecretWrite) { $global:LASTEXITCODE = 1; return }
-            $global:AiTestSecret = $args[[array]::IndexOf($args, '--value') + 1]
+            $name = $args[[array]::IndexOf($args, '--name') + 1]
+            $fileIndex = [array]::IndexOf($args, '--file')
+            if ($fileIndex -lt 0 -or $args -contains '--value' -or $name -ne "$global:AiTestEnvironment-AIAdvisor-ApiKey" -or $args -notcontains '--tags' -or $args -notcontains "environment=$global:AiTestEnvironment") { throw 'API key must use --file, the environment prefix and environment tag.' }
+            $global:AiTestSecrets[$name] = [System.IO.File]::ReadAllText($args[$fileIndex + 1])
             return
         }
         '^appconfig kv (show|set|set-keyvault) ' {
             $key = $args[[array]::IndexOf($args, '--key') + 1]
             $labelIndex = [array]::IndexOf($args, '--label')
             $label = if ($labelIndex -ge 0) { $args[$labelIndex + 1] } else { '' }
+            if ($label -cne $global:AiTestEnvironment) { throw 'Advisor configuration must use the environment label.' }
             $identity = "$key|$label"
             if ($args[2] -eq 'show') {
                 if ($global:AiTestSettings.ContainsKey($identity)) { return $global:AiTestSettings[$identity] }
@@ -321,16 +370,13 @@ try {
         throw 'Web app managed identity did not receive account-scoped chat inference access.'
     }
     $expectedPrompt = "You are an expert Pok$([char]0x00E9)mon team-building advisor named Professor Oak. Help users build balanced, competitive teams by analyzing type coverage, synergy, and common threats. Keep responses concise and actionable."
-    if ($global:AiTestSecret -cne $global:AiTestKey -or
-        $global:AiTestSettings['AIAdvisor:ApiKey|'] -ne 'https://test-vault.vault.azure.net/secrets/AIAdvisor-ApiKey' -or
-        $global:AiTestSettings['AIAdvisor:Endpoint|'] -ne 'https://example.invalid/' -or
-        $global:AiTestSettings['AIAdvisor:DeploymentName|'] -ne 'dev-model-teambuilder24bc' -or
-        $global:AiTestSettings['AIAdvisor:SystemPrompt|'] -cne $expectedPrompt -or
-        $global:AiTestSettings.ContainsKey('AIAdvisor:SystemPrompt|dev')) {
-        throw 'AI key vault reference or unlabeled prompt was seeded incorrectly.'
-    }
-    if ($global:AiTestCommands | Where-Object { $_[0] -eq 'appconfig' -and $_ -contains '--label' }) {
-        throw 'Advisor settings must all use the null label.'
+    if ($global:AiTestSecrets['dev-AIAdvisor-ApiKey'] -cne $global:AiTestKey -or
+        $global:AiTestSettings['AIAdvisor:ApiKey|dev'] -ne 'https://test-vault.vault.azure.net/secrets/dev-AIAdvisor-ApiKey' -or
+        $global:AiTestSettings['AIAdvisor:Endpoint|dev'] -ne 'https://example.invalid/' -or
+        $global:AiTestSettings['AIAdvisor:DeploymentName|dev'] -ne 'dev-model-teambuilder24bc' -or
+        $global:AiTestSettings['AIAdvisor:SystemPrompt|dev'] -cne $expectedPrompt -or
+        $global:AiTestSettings.ContainsKey('AIAdvisor:SystemPrompt|')) {
+        throw 'AI key vault reference or labeled prompt was seeded incorrectly.'
     }
     if ($global:AiTestCommands | Where-Object { $_[0] -eq 'appconfig' -and $_ -contains $global:AiTestKey }) {
         throw 'A raw API key was sent to App Configuration.'
@@ -344,9 +390,20 @@ try {
 
     $global:AiTestKey = 'fake-rotated-foundry-key-for-tests'
     & "$repoRoot/infrastructure/AiFoundry.ps1" -Environment dev
-    if ($global:AiTestSecret -cne $global:AiTestKey) { throw 'Rotated API key was not synchronized.' }
+    if ($global:AiTestSecrets['dev-AIAdvisor-ApiKey'] -cne $global:AiTestKey) { throw 'Rotated API key was not synchronized.' }
 
-    $global:AiTestSecret = $null
+    foreach ($environment in @('test', 'prod')) {
+        $global:AiTestEnvironment = $environment
+        $global:AiTestKey = "fake-$environment-key"
+        & "$repoRoot/infrastructure/AiFoundry.ps1" -Environment $environment
+        if ($global:AiTestSecrets["$environment-AIAdvisor-ApiKey"] -cne $global:AiTestKey -or
+            $global:AiTestSettings["AIAdvisor:ApiKey|$environment"] -ne "https://test-vault.vault.azure.net/secrets/$environment-AIAdvisor-ApiKey" -or
+            $global:AiTestSettings["AIAdvisor:DeploymentName|$environment"] -ne "$environment-model-teambuilder24bc" -or
+            $global:AiTestSettings["AIAdvisor:SystemPrompt|$environment"] -cne $expectedPrompt) { throw "Incorrect advisor configuration for $environment." }
+    }
+    if ($global:AiTestSecrets['dev-AIAdvisor-ApiKey'] -cne 'fake-rotated-foundry-key-for-tests' -or $global:AiTestSecrets['test-AIAdvisor-ApiKey'] -cne 'fake-test-key' -or $global:AiTestSettings['AIAdvisor:DeploymentName|dev'] -ne 'dev-model-teambuilder24bc' -or $global:AiTestSettings['AIAdvisor:DeploymentName|test'] -ne 'test-model-teambuilder24bc') { throw 'Other environments changed dev advisor values.' }
+    $global:AiTestEnvironment = 'dev'
+    $global:AiTestSecrets.Remove('dev-AIAdvisor-ApiKey')
     $global:AiTestDenySecretWrite = $true
     $global:AiTestCommands.Clear()
     $permissionFailure = $false
@@ -361,7 +418,7 @@ try {
 }
 finally {
     Remove-Item Function:az
-    Remove-Variable AiTestCommands, AiTestSettings, AiTestSecret, AiTestKey, AiTestDenySecretWrite -Scope Global
+    Remove-Variable AiTestCommands, AiTestSettings, AiTestSecrets, AiTestEnvironment, AiTestKey, AiTestDenySecretWrite -Scope Global
 }
 
 Write-Host 'Container deployment, AI prompt labels, Key Vault reference provisioning, API key rotation, and permission failure checks passed.'

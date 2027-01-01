@@ -102,14 +102,14 @@ $orchestratorSettings = @(
 )
 
 foreach ($setting in $orchestratorSettings) {
-    $current = (az appconfig kv show --name $appConfig --key $setting.Key --auth-mode key --query value -o tsv 2>$null)
+    $current = (az appconfig kv show --name $appConfig --key $setting.Key --label $Environment.ToLowerInvariant() --auth-mode key --query value -o tsv 2>$null)
     if ($LASTEXITCODE -eq 0 -and $current -eq $setting.Value) {
         Write-Host "  ✓ $($setting.Key) is up to date"
         continue
     }
 
     Write-Host "  Setting $($setting.Key)..."
-    az appconfig kv set --name $appConfig --key $setting.Key --value $setting.Value --auth-mode key --yes --output none
+    az appconfig kv set --name $appConfig --key $setting.Key --label $Environment.ToLowerInvariant() --value $setting.Value --auth-mode key --yes --output none
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to set App Configuration key '$($setting.Key)'."
     }

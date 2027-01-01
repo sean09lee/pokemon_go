@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/_common.ps1"
 
 $names = Get-InfraNames -Environment $Environment
-$rg = $names.ResourceGroup
+$rg = $names.PlanResourceGroup
 $appConfig = $names.AppConfig
 
 # Hardcoded desired state
@@ -70,7 +70,7 @@ Ensure-RoleAssignment -Scope $appConfigScope -RoleName 'App Configuration Data O
 
 # --- RBAC: grant the web app's managed identity read access to key-values ---
 $webApp = $names.WebApp
-$webAppPrincipalId = Get-WebAppPrincipalId -WebAppName $webApp -ResourceGroup $rg
+$webAppPrincipalId = Get-WebAppPrincipalId -WebAppName $webApp -ResourceGroup $names.ResourceGroup
 if ($null -eq $webAppPrincipalId) {
     Write-Warning "Web app '$webApp' does not have a managed identity yet. Skipping App Configuration access grant; re-run this script after the web app's identity is assigned."
 }

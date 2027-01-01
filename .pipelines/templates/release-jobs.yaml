@@ -59,7 +59,7 @@ jobs:
               docker image push $image
               if ($LASTEXITCODE -ne 0) { throw 'Failed to push the container image. Verify the service connection has AcrPush access.' }
 
-              $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
+              $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.PlanResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
               if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
                   throw 'Failed to resolve the App Configuration connection string.'
               }
@@ -120,7 +120,7 @@ jobs:
               docker image push $image
               if ($LASTEXITCODE -ne 0) { throw 'Failed to push the orchestrator image.' }
 
-              $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
+              $connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.PlanResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
               if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
                   throw 'Failed to resolve the App Configuration connection string.'
               }

@@ -28,7 +28,10 @@ function az {
         '^acr show ' { return '{"id":"/registry","loginServer":"test.azurecr.io","roleAssignmentMode":"LegacyRegistryPermissions"}' }
         '^acr config authentication-as-arm show ' { return 'enabled' }
         '^role assignment list ' { return '/existing/role' }
-        '^keyvault show ' { return '{"id":"/vault","properties":{"vaultUri":"https://test.vault.azure.net/"}}' }
+        '^keyvault show ' {
+            if ($arguments[[array]::IndexOf($arguments, '--name') + 1] -ne 'shared-kv-team24bc' -or $arguments[[array]::IndexOf($arguments, '--resource-group') + 1] -ne 'shared-rg-teambuilder24bc') { throw 'Agent did not resolve the shared vault.' }
+            return '{"id":"/vault","properties":{"vaultUri":"https://test.vault.azure.net/"}}'
+        }
         '^cognitiveservices account project connection list ' { if ($global:Resources.Connection) { return '[{"name":"container-registry","properties":{"target":"https://test.azurecr.io"}}]' } return '[]' }
         '^cognitiveservices account project connection create ' {
             $path = $arguments[[Array]::IndexOf($arguments, '--file') + 1]
@@ -79,8 +82,8 @@ try {
     $create = $global:RequestBodies | Where-Object { $_.Method -eq 'POST' -and $_.Url -match '/agents\?' } | Select-Object -Last 1
     if ($create.Body.definition.container_configuration.image -ne $image -or $create.Body.definition.protocol_versions[0].protocol -ne 'invocations' -or $create.Body.definition.environment_variables.Foundry__ModelDeployment -ne 'orchestrator-model') { throw 'Agent definition does not match the hosted container contract.' }
     $variables = $create.Body.definition.environment_variables
-    if ($variables.KeyVault__Uri -ne 'https://test.vault.azure.net/' -or $variables.GitHub__Owner -ne 'sean09lee' -or $variables.GitHub__Repository -ne 'pokemon_go') { throw 'Agent definition is missing the orchestrator settings.' }
-    foreach ($secret in @('Sql-ConnectionString', 'GitHub-OrchestratorToken')) {
+    if ($variables.KeyVault__Uri -ne 'https://test.vault.azure.net/' -or $variables.KeyVault__SecretPrefix -cne 'dev-' -or $variables.GitHub__Owner -ne 'sean09lee' -or $variables.GitHub__Repository -ne 'pokemon_go') { throw 'Agent definition is missing the orchestrator settings.' }
+    foreach ($secret in @('dev-Sql-ConnectionString', 'dev-GitHub-OrchestratorToken')) {
         if (-not ($global:Calls | Where-Object { ($_ -join ' ') -match "^role assignment list .*33333333.*/vault/secrets/$secret|^role assignment list .*/vault/secrets/$secret.*33333333" })) { throw "Agent identity access to '$secret' was not ensured." }
     }
     $global:RequestBodies.Clear()
@@ -101,6 +104,19 @@ try {
     $failed = $false
     try { & $agentScript -Environment dev -ImageUri $image } catch { if ($_.Exception.Message -notmatch 'successful model response') { throw }; $failed = $true }
     if (-not $failed -or @($global:RequestBodies | Where-Object { $_.Method -eq 'PATCH' }).Count -ne 1 -or -not ($global:Calls | Where-Object { ($_ -join ' ') -match 'session-1:stop' })) { throw 'Failed runtime validation was promoted or the session was not stopped.' }
+    $global:Resources.FailInvocation = $false
+    foreach ($environment in @('test', 'prod')) {
+        $global:Calls.Clear()
+        $global:RequestBodies.Clear()
+        & $agentScript -Environment $environment -ImageUri $image
+        $version = $global:RequestBodies | Where-Object { $_.Method -eq 'POST' -and $_.Url -match '/versions\?' } | Select-Object -Last 1
+        if ($version.Body.definition.environment_variables.KeyVault__SecretPrefix -cne "$environment-") { throw "Missing '$environment' agent secret prefix." }
+        $secretScopes = @($global:Calls | Where-Object { $_[0] -eq 'role' -and $_[1] -eq 'assignment' -and $_[2] -eq 'list' -and ($_ -join ' ') -match '33333333-3333-3333-3333-333333333333' })
+        if ($secretScopes.Count -ne 2) { throw "Incorrect agent role scope count for '$environment'." }
+        foreach ($secret in @('Sql-ConnectionString', 'GitHub-OrchestratorToken')) {
+            if (-not ($secretScopes | Where-Object { $_ -contains "/vault/secrets/$environment-$secret" -and $_ -contains 'Key Vault Secrets User' })) { throw "Missing '$environment-$secret' scope." }
+        }
+    }
     Write-Host 'Foundry hosted project and deployment mock tests passed.'
 }
 finally {

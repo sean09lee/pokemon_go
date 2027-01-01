@@ -8,7 +8,10 @@ function az {
 	$global:MigrationCommands.Add(@('az') + @($args))
 	$global:LASTEXITCODE = 0
 	if (($args -join ' ') -match '^account show ') { return '00000000-0000-0000-0000-000000000000' }
-	if (($args -join ' ') -match '^appconfig credential list ') { return 'synthetic-appconfig-connection' }
+	if (($args -join ' ') -match '^appconfig credential list ') {
+        if ($args[[array]::IndexOf($args, '--name') + 1] -ne 'shared-config-teambuilder24bc' -or $args[[array]::IndexOf($args, '--resource-group') + 1] -ne 'shared-rg-teambuilder24bc') { throw 'Migrator did not use the shared App Configuration.' }
+        return 'synthetic-appconfig-connection'
+    }
 	throw 'Unexpected Azure command.'
 }
 function dotnet {

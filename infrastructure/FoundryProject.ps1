@@ -95,7 +95,7 @@ $projectSettings = @(
 
 foreach ($setting in $projectSettings) {
     Write-Host "  Setting $($setting.Key)..."
-    az appconfig kv set --name $appConfig --key $setting.Key --value $setting.Value --auth-mode key --yes --output none
+    az appconfig kv set --name $appConfig --key $setting.Key --label $Environment.ToLowerInvariant() --value $setting.Value --auth-mode key --yes --output none
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to set App Configuration key '$($setting.Key)'."
     }

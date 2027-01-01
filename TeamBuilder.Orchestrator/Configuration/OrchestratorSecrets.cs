@@ -44,5 +44,5 @@ public sealed class OrchestratorSecrets(IConfiguration configuration)
 
     private string ReadSecret(string name) =>
         new SecretClient(new Uri(configuration["KeyVault:Uri"]!), new DefaultAzureCredential())
-            .GetSecret(name).Value.Value;
+            .GetSecret($"{configuration["KeyVault:SecretPrefix"]}{name}").Value.Value;
 }

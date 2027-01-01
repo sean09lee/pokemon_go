@@ -17,7 +17,7 @@ if ($Action -eq 'Reset' -and $Environment -eq 'prod') {
 }
 
 $names = Get-InfraNames -Environment $Environment
-$connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.ResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
+$connectionString = az appconfig credential list --name $names.AppConfig --resource-group $names.PlanResourceGroup --query "[?name=='Primary'].connectionString" -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($connectionString)) {
 	throw "Failed to resolve App Configuration credentials for '$($names.AppConfig)'."
 }
