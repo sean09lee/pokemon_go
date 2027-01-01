@@ -19,7 +19,7 @@ public sealed class GitHubClient(HttpClient http, GitHubOptions options, Orchest
     public async Task<IReadOnlyList<GitHubIssue>> ListOpenIssuesAsync(string labels, CancellationToken cancellationToken)
     {
         var items = await GetAllAsync($"{Repo}/issues?state=open&labels={Uri.EscapeDataString(labels)}&sort=created&direction=asc", cancellationToken);
-        return items
+        return [.. items
             .Where(item => !item.TryGetProperty("pull_request", out _))
             .Select(item => new GitHubIssue(
                 item.GetProperty("number").GetInt64(),
@@ -27,8 +27,7 @@ public sealed class GitHubClient(HttpClient http, GitHubOptions options, Orchest
                 item.GetProperty("title").GetString()!,
                 item.GetProperty("body").GetString(),
                 [.. item.GetProperty("labels").EnumerateArray().Select(label => label.GetProperty("name").GetString()!)],
-                item.GetProperty("created_at").GetDateTimeOffset()))
-            .ToList();
+                item.GetProperty("created_at").GetDateTimeOffset()))];
     }
 
     public async Task AddLabelAsync(long issueNumber, string label, CancellationToken cancellationToken)

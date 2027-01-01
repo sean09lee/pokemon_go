@@ -41,8 +41,8 @@ function Invoke-Verification {
     Push-Location $RepositoryRoot
     try {
         $steps = @(
-            @('restore', '.\TeamBuilder.slnx'),
-            @('build', '.\TeamBuilder.slnx', '--no-restore'),
+            @('restore', '.\TeamBuilder\TeamBuilder.slnx'),
+            @('build', '.\TeamBuilder\TeamBuilder.slnx', '--no-restore'),
             @('run', '--project', '.\TeamBuilder.Tests\TeamBuilder.Tests.csproj', '--no-build')
         )
         $report = [Text.StringBuilder]::new()

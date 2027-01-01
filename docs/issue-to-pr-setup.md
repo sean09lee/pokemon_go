@@ -54,11 +54,12 @@ az login
 . .\infrastructure\_common.ps1
 $names = Get-InfraNames -Environment dev
 .\infrastructure\FoundryHostedProject.ps1 -Environment dev
-az acr build --registry $names.Registry --image teambuilder-orchestrator:manual --file .\infrastructure\Dockerfile.orchestrator .
-.\infrastructure\FoundryHostedAgent.ps1 -Environment dev -ImageUri "$($names.Registry).azurecr.io/teambuilder-orchestrator:manual"
+.\infrastructure\FoundryHostedAgent.ps1 -Environment dev -ImageUri "$($names.Registry).azurecr.io/teambuilder-orchestrator:<build-id>"
 ```
 
-The agent script passes the Key Vault and repository settings to the container and grants the agent identity read access to the two secrets. Use a new image tag for each deployment.
+Use the build ID of a run of the main pipeline whose **Release** stage has pushed the orchestrator image to the registry.
+
+The agent script passes the Key Vault and repository settings to the container and grants the agent identity read access to the two secrets.
 
 ### 5. Let GitHub call the orchestrator
 

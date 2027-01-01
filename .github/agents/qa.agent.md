@@ -12,7 +12,7 @@ Follow `.github/copilot-instructions.md`. Base conclusions on actual code, comma
 
 # Scope and architecture
 
-- The project is a .NET 10 Blazor solution (`TeamBuilder.slnx`), not an Angular app.
+- The project is a .NET 10 Blazor solution (`TeamBuilder\TeamBuilder.slnx`), not an Angular app.
 - Confirm that Blazor components handle presentation, services handle business logic, and repositories handle data access according to the codebase's established service-repository pattern.
 - There is no separate controller layer; do not require or propose controllers.
 - Check relevant behavior and tests across `TeamBuilder`, `TeamBuilder.Services`, `TeamBuilder.Data`, `TeamBuilder.AI`, and `TeamBuilder.Tests` when the change touches them.
@@ -25,8 +25,8 @@ Follow `.github/copilot-instructions.md`. Base conclusions on actual code, comma
 3. **Build and test locally.** In the local Windows runner's isolated workspace, use an available command-execution tool to run commands from the repository root:
 
    ```powershell
-   dotnet restore .\TeamBuilder.slnx
-   dotnet build .\TeamBuilder.slnx --no-restore
+   dotnet restore .\TeamBuilder\TeamBuilder.slnx
+   dotnet build .\TeamBuilder\TeamBuilder.slnx --no-restore
    dotnet run --project .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-build
    ```
 

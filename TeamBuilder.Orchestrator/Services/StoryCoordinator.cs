@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using TeamBuilder.Data.Contracts;
@@ -66,7 +67,7 @@ public sealed class StoryCoordinator(
 
         foreach (var (issue, ranks) in eligible)
         {
-            var priority = (StoryPriority)Enum.Parse(typeof(StoryPriority), PriorityLabels[ranks[0]]["priority:".Length..], true);
+            var priority = Enum.Parse<StoryPriority>(PriorityLabels[ranks[0]]["priority:".Length..], true);
             var title = Truncate(issue.Title, 256);
             var existing = await repository.FindByIssueAsync(options.Owner, options.Repository, issue.Number, cancellationToken);
             var now = timeProvider.GetUtcNow();
@@ -182,7 +183,7 @@ public sealed class StoryCoordinator(
 
     private async Task ApplyAsync(Story story, AgentResult result, AgentRun run, CancellationToken cancellationToken)
     {
-        var notes = Truncate(result.Notes, 30000)!;
+        var notes = Truncate(result.Notes, 30000);
         Task Comment(string heading) => github.EnsureCommentAsync(story.IssueNumber,
             $"<!-- orchestrator:{result.DispatchId} -->", $"## {heading}\n\n{notes}\n\n[Agent run]({run.Url})", cancellationToken);
 
@@ -216,7 +217,7 @@ public sealed class StoryCoordinator(
                 if (await github.GetBranchHeadAsync(story.BranchName!, cancellationToken) != story.CommitSha)
                     throw new InvalidDataException("The story branch changed after QA tested it.");
                 await Comment("QA passed");
-                var pullRequest = await github.EnsurePullRequestAsync(story.BranchName!, Truncate(story.Title, 256)!,
+                var pullRequest = await github.EnsurePullRequestAsync(story.BranchName!, Truncate(story.Title, 256),
                     $"Story: #{story.IssueNumber}\nTested commit: {story.CommitSha}\n\n## Acceptance criteria\n\n{Truncate(story.AcceptanceCriteria, 25000)}\n\n## QA report\n\n{notes}",
                     cancellationToken);
                 await github.EnsureCommentAsync(story.IssueNumber, $"<!-- orchestrator:pr:{result.DispatchId} -->",
@@ -256,6 +257,7 @@ public sealed class StoryCoordinator(
         _ => throw new InvalidOperationException($"No agent handles status {status}.")
     };
 
+    [return: NotNullIfNotNull(nameof(value))]
     private static string? Truncate(string? value, int length) =>
         value is null || value.Length <= length ? value : value[..length];
 }
