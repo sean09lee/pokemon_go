@@ -30,9 +30,9 @@ Follow `.github/copilot-instructions.md` and the repository's actual code and te
 6. **Verify using tools.** Use an available command-execution tool in the local workspace to run actual commands from the repository root:
 
    ```powershell
-   dotnet restore .\TeamBuilder.slnx
-   dotnet build .\TeamBuilder.slnx --no-restore
-   dotnet test .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-restore
+   dotnet restore .\TeamBuilder\TeamBuilder.slnx
+   dotnet build .\TeamBuilder\TeamBuilder.slnx --no-restore
+   dotnet run --project .\TeamBuilder.Tests\TeamBuilder.Tests.csproj --no-build
    ```
 
    Follow the current solution layout if it differs. Capture real exit status and relevant output; do not infer success from code inspection.

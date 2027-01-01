@@ -28,6 +28,7 @@ function az {
         '^acr show ' { return '{"id":"/registry","loginServer":"test.azurecr.io","roleAssignmentMode":"LegacyRegistryPermissions"}' }
         '^acr config authentication-as-arm show ' { return 'enabled' }
         '^role assignment list ' { return '/existing/role' }
+        '^keyvault show ' { return '{"id":"/vault","properties":{"vaultUri":"https://test.vault.azure.net/"}}' }
         '^cognitiveservices account project connection list ' { if ($global:Resources.Connection) { return '[{"name":"container-registry","properties":{"target":"https://test.azurecr.io"}}]' } return '[]' }
         '^cognitiveservices account project connection create ' {
             $path = $arguments[[Array]::IndexOf($arguments, '--file') + 1]
@@ -48,7 +49,7 @@ function az {
                 if ($global:Resources.Agent) { return '{"data":[{"name":"teambuilder-orchestrator"}],"has_more":false}' }
                 return '{"data":[],"has_more":false}'
             }
-            if ($method -eq 'GET' -and $url -match '/agents/teambuilder-orchestrator\?') { return '{"agent_endpoint":{"version_selector":{"version_selection_rules":[{"type":"FixedRatio","agent_version":"1","traffic_percentage":100}]}},"versions":{"latest":{"version":"1"}}}' }
+            if ($method -eq 'GET' -and $url -match '/agents/teambuilder-orchestrator\?') { return '{"instance_identity":{"principal_id":"33333333-3333-3333-3333-333333333333"},"agent_endpoint":{"version_selector":{"version_selection_rules":[{"type":"FixedRatio","agent_version":"1","traffic_percentage":100}]}},"versions":{"latest":{"version":"1"}}}' }
             if ($method -eq 'GET' -and $url -match '/versions/1\?') { return '{"status":"active"}' }
             if ($method -eq 'GET' -and $url -match '/versions/2\?') { if ($global:Resources.FailVersion) { return '{"status":"failed","error":{"message":"image error"}}' } return '{"status":"active"}' }
             if ($method -eq 'POST' -and $url -match '/agents\?') { $global:Resources.Agent = $true; return '{"versions":{"latest":{"version":"1"}}}' }
@@ -77,6 +78,11 @@ try {
     & $agentScript -Environment dev -ImageUri $image
     $create = $global:RequestBodies | Where-Object { $_.Method -eq 'POST' -and $_.Url -match '/agents\?' } | Select-Object -Last 1
     if ($create.Body.definition.container_configuration.image -ne $image -or $create.Body.definition.protocol_versions[0].protocol -ne 'invocations' -or $create.Body.definition.environment_variables.Foundry__ModelDeployment -ne 'orchestrator-model') { throw 'Agent definition does not match the hosted container contract.' }
+    $variables = $create.Body.definition.environment_variables
+    if ($variables.KeyVault__Uri -ne 'https://test.vault.azure.net/' -or $variables.GitHub__Owner -ne 'sean09lee' -or $variables.GitHub__Repository -ne 'pokemon_go') { throw 'Agent definition is missing the orchestrator settings.' }
+    foreach ($secret in @('Sql-ConnectionString', 'GitHub-OrchestratorToken')) {
+        if (-not ($global:Calls | Where-Object { ($_ -join ' ') -match "^role assignment list .*33333333.*/vault/secrets/$secret|^role assignment list .*/vault/secrets/$secret.*33333333" })) { throw "Agent identity access to '$secret' was not ensured." }
+    }
     $global:RequestBodies.Clear()
     & $agentScript -Environment dev -ImageUri $image
     $patches = @($global:RequestBodies | Where-Object { $_.Method -eq 'PATCH' })

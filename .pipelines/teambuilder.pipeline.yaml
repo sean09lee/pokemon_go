@@ -1,0 +1,97 @@
+# Main pipeline for TeamBuilder
+# - Stage 'Infrastructure': creates/updates all Azure resources for the selected
+#   environment (standalone, no dependency on the other stages).
+# - Stage 'Build': restores, builds, tests, and publishes the Blazor web app and
+#   orchestrator as tested Linux container images (no dependency on Infrastructure).
+# - Stage 'Migration': applies database migrations after Build, with approval.
+# - Stage 'Release': downloads the container images published by 'Build' and
+#   deploys them. Release does not depend on the migration stage.
+#
+# All stages share the same 'environment' parameter. Because this parameter
+# must be supplied at queue time, this pipeline has no automatic CI trigger; run it
+# manually (or via the Azure DevOps REST API/scheduled trigger with the parameter set).
+#
+# Prerequisites:
+#   1. An Azure Resource Manager service connection named 'teambuilder_connection'
+#      must exist in the Azure DevOps project settings.
+#   2. A secret pipeline variable named 'sqlAdminPassword' must contain the current
+#      SQL administrator password for every infrastructure run; existing servers are updated to it.
+#   3. A secret pipeline variable named 'adminGroupObjectId' must be defined on this
+#      pipeline (object id of the Entra group that gets data-plane admin access to
+#      Key Vault and App Configuration).
+#   4. Pipeline variables 'OLLAMA_ENDPOINT' (e.g. a VPN/tunnel address reaching a
+#      self-hosted Ollama instance) and 'OLLAMA_MODEL' must be defined for the
+#      orchestrator, which calls Ollama directly instead of Azure AI Foundry.
+#   5. Hosting uses one shared paid Linux B1 plan and an ACR Basic per environment.
+#      Existing Windows apps must be explicitly removed before migration; scripts
+#      never delete them or retire old environment-specific plans automatically.
+parameters:
+- name: environment
+  displayName: 'Environment'
+  type: string
+  default: 'dev'
+  values:
+  - dev
+  - test
+  - prod
+- name: reset
+  displayName: 'Drop all tables and data before migration (dev/test only)'
+  type: boolean
+  default: false
+trigger: none
+pr: none
+variables:
+  azureSubscription: 'teambuilder_connection'
+  scriptFolder: '$(Build.SourcesDirectory)/infrastructure'
+  buildConfiguration: 'Release'
+  dotNetVersion: '10.0.x'
+  solutionPath: 'TeamBuilder/TeamBuilder.slnx'
+  webProjectPath: 'TeamBuilder/TeamBuilder.csproj'
+  testProjectPath: 'TeamBuilder.Tests/TeamBuilder.Tests.csproj'
+  orchestratorProjectPath: 'TeamBuilder.Orchestrator/TeamBuilder.Orchestrator.csproj'
+  artifactName: 'teambuilder'
+  orchestratorArtifactName: 'orchestrator'
+stages:
+- stage: Infrastructure
+  displayName: 'Infrastructure - ${{ parameters.environment }}'
+  dependsOn: []
+  pool:
+    vmImage: 'windows-latest'
+  jobs:
+  - template: templates/infrastructure-jobs.yaml
+    parameters:
+      environment: ${{ parameters.environment }}
+- stage: Build
+  displayName: 'Build'
+  dependsOn: []
+  pool:
+    vmImage: 'ubuntu-latest'
+  jobs:
+  - job: BuildAndPublish
+    displayName: 'Build, Test and Publish Containers'
+    steps:
+    - template: templates/build-steps.yaml
+- stage: Migration
+  displayName: 'Database migration - ${{ parameters.environment }}'
+  dependsOn: Build
+  condition: succeeded()
+  pool:
+    vmImage: 'ubuntu-latest'
+  jobs:
+  - template: templates/migration-jobs.yaml
+    parameters:
+      environment: ${{ parameters.environment }}
+      reset: ${{ parameters.reset }}
+- stage: Release
+  displayName: 'Deploy to ${{ parameters.environment }}'
+  dependsOn: Build
+  condition: succeeded()
+  pool:
+    vmImage: 'ubuntu-latest'
+  jobs:
+  - template: templates/release-jobs.yaml
+    parameters:
+      environment: ${{ parameters.environment }}
+      artifactSource: current
+      artifactPath: '$(Pipeline.Workspace)'
+      buildId: '$(Build.BuildId)'

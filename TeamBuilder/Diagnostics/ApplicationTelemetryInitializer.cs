@@ -1,21 +1,33 @@
-using Microsoft.ApplicationInsights.Channel;
-using Microsoft.ApplicationInsights.DataContracts;
-using Microsoft.ApplicationInsights.Extensibility;
+using System.Diagnostics;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
 
 namespace TeamBuilder.Diagnostics;
 
-public sealed class ApplicationTelemetryInitializer : ITelemetryInitializer
+public static class ApplicationTelemetryInitializer
 {
     public static string BootId { get; } = Guid.NewGuid().ToString("N");
     public static string InstanceId { get; } = Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID") ?? Environment.MachineName;
+}
 
-    public void Initialize(ITelemetry telemetry)
+public sealed class ApplicationActivityProcessor : BaseProcessor<Activity>
+{
+    public override void OnEnd(Activity activity)
     {
-        if (telemetry is ISupportProperties properties)
-        {
-            properties.Properties.TryAdd("BootId", BootId);
-            properties.Properties.TryAdd("ProcessId", Environment.ProcessId.ToString());
-            properties.Properties.TryAdd("InstanceId", InstanceId);
-        }
+        if (activity.GetTagItem("BootId") is null) activity.SetTag("BootId", ApplicationTelemetryInitializer.BootId);
+        if (activity.GetTagItem("ProcessId") is null) activity.SetTag("ProcessId", Environment.ProcessId.ToString());
+        if (activity.GetTagItem("InstanceId") is null) activity.SetTag("InstanceId", ApplicationTelemetryInitializer.InstanceId);
+    }
+}
+
+public sealed class ApplicationLogProcessor : BaseProcessor<LogRecord>
+{
+    public override void OnEnd(LogRecord record)
+    {
+        var attributes = record.Attributes?.ToList() ?? [];
+        if (!attributes.Any(item => item.Key == "BootId")) attributes.Add(new("BootId", ApplicationTelemetryInitializer.BootId));
+        if (!attributes.Any(item => item.Key == "ProcessId")) attributes.Add(new("ProcessId", Environment.ProcessId.ToString()));
+        if (!attributes.Any(item => item.Key == "InstanceId")) attributes.Add(new("InstanceId", ApplicationTelemetryInitializer.InstanceId));
+        record.Attributes = attributes;
     }
 }

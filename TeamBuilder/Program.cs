@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using TeamBuilder.Components;
 using TeamBuilder.Configurations.Extensions;
+using TeamBuilder.Data.Constants;
 using TeamBuilder.Extensions;
 using TeamBuilder.HealthChecks;
 
@@ -8,9 +9,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 var services = builder.Services;
 var configuration = builder.Configuration;
+var localSqlConnection = configuration.GetConnectionString(DatabaseConstants.LocalSqlConnectionString);
+var useLocalSql = builder.Environment.IsDevelopment() && configuration.IsLocalLabel();
 
 // Add app configuration
 services.AddAppConfiguration(configuration, builder.Environment);
+configuration.ApplyOverride(localSqlConnection, useLocalSql);
 services.AddApplicationTelemetry(configuration);
 
 // Add services to the container

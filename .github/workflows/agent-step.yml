@@ -1,0 +1,83 @@
+name: Agent step
+
+# Dispatched by the orchestrator. Runs exactly one agent and returns its result as an artifact.
+run-name: Agent ${{ inputs.role }} issue ${{ inputs.issue_number }} ${{ inputs.dispatch_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        required: true
+        type: choice
+        options: [pm, dev, qa]
+      dispatch_id:
+        required: true
+        type: string
+      issue_number:
+        required: true
+        type: string
+      branch:
+        required: true
+        type: string
+      base_branch:
+        required: true
+        type: string
+      context:
+        description: Story details as JSON
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agent-step-${{ inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    runs-on: [self-hosted, Windows, pokemon-local]
+    timeout-minutes: 120
+    steps:
+      - name: Check out the harness
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_branch }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run the agent
+        shell: pwsh
+        env:
+          AGENT_ROLE: ${{ inputs.role }}
+          DISPATCH_ID: ${{ inputs.dispatch_id }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          STORY_BRANCH: ${{ inputs.branch }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          STORY_CONTEXT: ${{ inputs.context }}
+          # Optional. Without it Copilot CLI uses the runner user's stored sign-in.
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: ./harness/.github/scripts/Invoke-AgentStep.ps1 -HarnessRoot "$PWD/harness" -RepositoryRoot "$PWD/repo" -OutputDirectory "${{ runner.temp }}/agent-result"
+
+      - name: Publish the story branch
+        if: ${{ inputs.role == 'dev' }}
+        shell: pwsh
+        env:
+          STORY_BRANCH: ${{ inputs.branch }}
+          PUSH_TOKEN: ${{ github.token }}
+        run: ./harness/.github/scripts/Publish-AgentBranch.ps1 -RepositoryRoot "$PWD/repo" -OutputDirectory "${{ runner.temp }}/agent-result"
+
+      - name: Return the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-result
+          path: ${{ runner.temp }}/agent-result/result.json
+          if-no-files-found: error
+          retention-days: 14

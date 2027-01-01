@@ -15,8 +15,8 @@ public class CacheServiceTests
 
         try
         {
-            await cacheService.SaveAsync(cacheKey, payload);
-            var result = await cacheService.TryGetAsync<SamplePayload>(cacheKey);
+            await cacheService.SaveAsync(cacheKey, payload, TestContext.Current.CancellationToken);
+            var result = await cacheService.TryGetAsync<SamplePayload>(cacheKey, TestContext.Current.CancellationToken);
 
             Assert.NotNull(result);
             Assert.Equal(payload.Id, result!.Id);
@@ -24,7 +24,7 @@ public class CacheServiceTests
         }
         finally
         {
-            await CleanupCacheFileAsync(cacheService, cacheKey);
+            CleanupCacheFile(cacheKey);
         }
     }
 
@@ -34,12 +34,12 @@ public class CacheServiceTests
         var cacheService = new CacheService();
         var cacheKey = $"missing-cache-{Guid.NewGuid():N}";
 
-        var result = await cacheService.TryGetAsync<SamplePayload>(cacheKey);
+        var result = await cacheService.TryGetAsync<SamplePayload>(cacheKey, TestContext.Current.CancellationToken);
 
         Assert.Null(result);
     }
 
-    private static async Task CleanupCacheFileAsync(CacheService cacheService, string cacheKey)
+    private static void CleanupCacheFile(string cacheKey)
     {
         var cacheDirectoryPath = Path.GetFullPath(Path.Combine(
             Directory.GetCurrentDirectory(), "..", "TeamBuilder.Data", "Cache"));
@@ -51,7 +51,5 @@ public class CacheServiceTests
         {
             File.Delete(filePath);
         }
-
-        await Task.CompletedTask;
     }
 }

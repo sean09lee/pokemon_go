@@ -10,12 +10,14 @@ namespace TeamBuilder.Tests;
 
 public class RaidBuilderTests
 {
+    private static readonly JsonSerializerOptions HubCacheJsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     [Fact]
     public async Task ParsePokemonCsv_FillsMissingForms_FromPokemonNameHints()
     {
         var csvPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "TeamBuilder.Tests", "Data", "test_pokemon.csv"));
         await using var stream = File.OpenRead(csvPath);
-        var parseResult = await CsvParserService.ParsePokemonCsvAsync(stream);
+        var parseResult = await CsvParserService.ParsePokemonCsvAsync(stream, TestContext.Current.CancellationToken);
 
         Assert.True(string.IsNullOrWhiteSpace(parseResult.FatalError), parseResult.FatalError);
         Assert.NotEmpty(parseResult.Pokemon);
@@ -63,7 +65,8 @@ public class RaidBuilderTests
             candyByPokemonNumber: new Dictionary<int, int>
             {
                 [4] = 1000
-            });
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(response.RaidTeamsByType.ContainsKey("fire"));
         var teams = new[]
@@ -76,8 +79,8 @@ public class RaidBuilderTests
         foreach (var team in teams)
         {
             var megaMembers = team
-                .Where(x => ((x.EvolvedForm ?? string.Empty).IndexOf("mega", StringComparison.OrdinalIgnoreCase) >= 0)
-                    || ((x.EvolvedName ?? string.Empty).IndexOf("mega", StringComparison.OrdinalIgnoreCase) >= 0))
+                .Where(x => (x.EvolvedForm ?? string.Empty).Contains("mega", StringComparison.OrdinalIgnoreCase)
+                    || (x.EvolvedName ?? string.Empty).Contains("mega", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             Assert.True(
@@ -105,7 +108,7 @@ public class RaidBuilderTests
     {
         var csvPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "TeamBuilder.Tests", "Data", "test_pokemon.csv"));
         await using var stream = File.OpenRead(csvPath);
-        var parseResult = await CsvParserService.ParsePokemonCsvAsync(stream);
+        var parseResult = await CsvParserService.ParsePokemonCsvAsync(stream, TestContext.Current.CancellationToken);
 
         Assert.True(string.IsNullOrWhiteSpace(parseResult.FatalError), parseResult.FatalError);
 
@@ -119,7 +122,8 @@ public class RaidBuilderTests
             parseResult.Pokemon,
             hub,
             dustLimit: 100000,
-            candyByPokemonNumber: new Dictionary<int, int>());
+            candyByPokemonNumber: new Dictionary<int, int>(),
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(response.RaidTeamsByType.ContainsKey("water"));
         var waterTeams = response.RaidTeamsByType["water"];
@@ -140,7 +144,7 @@ public class RaidBuilderTests
     {
         var csvPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "TeamBuilder.Tests", "Data", "test_pokemon.csv"));
         await using var stream = File.OpenRead(csvPath);
-        var parseResult = await CsvParserService.ParsePokemonCsvAsync(stream);
+        var parseResult = await CsvParserService.ParsePokemonCsvAsync(stream, TestContext.Current.CancellationToken);
 
         Assert.True(string.IsNullOrWhiteSpace(parseResult.FatalError), parseResult.FatalError);
 
@@ -151,7 +155,8 @@ public class RaidBuilderTests
             parseResult.Pokemon,
             hubRanking,
             dustLimit: 100000,
-            candyByPokemonNumber: new Dictionary<int, int>());
+            candyByPokemonNumber: new Dictionary<int, int>(),
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(response.RaidTeamsByType.ContainsKey("grass"));
         var grassUnlimited = response.RaidTeamsByType["grass"].UnlimitedResourcesTeam;
@@ -183,7 +188,8 @@ public class RaidBuilderTests
             candyByPokemonNumber: new Dictionary<int, int>
             {
                 [4] = 0
-            });
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(response.RaidTeamsByType.ContainsKey("fire"));
         var current = response.RaidTeamsByType["fire"].CurrentResourcesTeam;
@@ -272,7 +278,7 @@ public class RaidBuilderTests
         };
     }
 
-    private static IList<HubRankedPokemon> ReadHubCacheTierList(string fileName)
+    private static List<HubRankedPokemon> ReadHubCacheTierList(string fileName)
     {
         var path = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
@@ -282,12 +288,7 @@ public class RaidBuilderTests
             fileName));
 
         var json = File.ReadAllText(path);
-        var options = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        };
-
-        return JsonSerializer.Deserialize<List<HubRankedPokemon>>(json, options) ?? [];
+        return JsonSerializer.Deserialize<List<HubRankedPokemon>>(json, HubCacheJsonOptions) ?? [];
     }
 
     private sealed class FakePogoApiHandler : HttpMessageHandler

@@ -14,7 +14,7 @@ public class PogoApiServiceTests
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://pogoapi.net/") };
         var service = new PogoApiService(new PogoHelpers(httpClient));
 
-        var response = await service.GetPokemonNamesAsync();
+        var response = await service.GetPokemonNamesAsync(TestContext.Current.CancellationToken);
 
         Assert.True(response.IsSuccess);
     }
@@ -26,7 +26,7 @@ public class PogoApiServiceTests
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://pogoapi.net/") };
         var service = new PogoApiService(new PogoHelpers(httpClient));
 
-        var response = await service.GetPokemonNamesAsync();
+        var response = await service.GetPokemonNamesAsync(TestContext.Current.CancellationToken);
 
         Assert.False(response.IsSuccess);
     }
@@ -39,7 +39,7 @@ public class PogoApiServiceTests
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://pogoapi.net/") };
         var service = new PogoApiService(new PogoHelpers(httpClient));
 
-        var evolutions = await service.GetPokemonEvolutionsAsync();
+        var evolutions = await service.GetPokemonEvolutionsAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(evolutions);
     }
