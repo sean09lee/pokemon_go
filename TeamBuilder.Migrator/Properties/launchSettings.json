@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "Apply local migrations": {
+      "commandName": "Project",
+      "commandLineArgs": "--apply",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "ConnectionStrings__Label": "local"
+      }
+    }
+  }
+}

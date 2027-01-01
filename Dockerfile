@@ -9,7 +9,9 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=build /app/publish .
-RUN chmod -R a+rX /app/.playwright \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && chmod -R a+rX /app/.playwright \
     && chmod a+rx /app/.playwright/node/linux-x64/node \
     && .playwright/node/linux-x64/node .playwright/package/cli.js install --with-deps --only-shell chromium \
     && chmod -R a+rX /ms-playwright \

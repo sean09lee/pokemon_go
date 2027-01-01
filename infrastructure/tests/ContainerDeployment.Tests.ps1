@@ -2,9 +2,15 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 
 $dockerfile = Get-Content (Join-Path $repoRoot 'Dockerfile') -Raw
+$finalStageIndex = $dockerfile.IndexOf('FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final')
+$dependencyIndex = $dockerfile.IndexOf('apt-get install -y --no-install-recommends libatomic1')
+$playwrightInstallIndex = $dockerfile.IndexOf('.playwright/node/linux-x64/node .playwright/package/cli.js install')
 $permissionIndex = $dockerfile.IndexOf('chmod a+rx /app/.playwright/node/linux-x64/node')
 $appUserIndex = $dockerfile.IndexOf('USER $APP_UID')
 $driverCheckIndex = $dockerfile.IndexOf('RUN test -x /app/.playwright/node/linux-x64/node')
+if ($finalStageIndex -lt 0 -or $dependencyIndex -le $finalStageIndex -or $playwrightInstallIndex -le $dependencyIndex) {
+    throw 'The final image must install libatomic1 before launching the Playwright Node driver.'
+}
 if ($dockerfile -notmatch 'chmod -R a\+rX /app/\.playwright' -or
     $permissionIndex -lt 0 -or $appUserIndex -le $permissionIndex -or
     $driverCheckIndex -le $appUserIndex) {
@@ -56,7 +62,7 @@ function az {
 
 $blockedWindowsMigration = $false
 try {
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target WebApp
 }
 catch {
     if ($_.Exception.Message -notmatch 'Azure cannot convert these resources to Linux') { throw }
@@ -114,7 +120,7 @@ function az {
 }
 
 try {
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target WebApp
     $registrationIndex = $global:ContainerTestCommands.IndexOf('provider register --namespace Microsoft.ContainerRegistry --wait')
     $registryCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^acr create ' } | Select-Object -First 1
     if ($registrationIndex -lt 0 -or $registrationIndex -ge $global:ContainerTestCommands.IndexOf($registryCreation)) {
@@ -125,24 +131,32 @@ try {
         -not ($global:ContainerTestCommands | Where-Object { $_ -match 'properties.acrUseManagedIdentityCreds=true' })) {
         throw 'Linux hosting creation did not configure the plan, registry, or managed-identity image pulls.'
     }
-    $devCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create ' }
+    $devCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name dev-web-teambuilder24bc ' } | Select-Object -First 1
     if ($devCreation -notmatch '--plan (?<PlanId>\S+)') { throw 'Dev app did not receive a full shared plan ID.' }
     $sharedPlanId = $Matches.PlanId
     if ($sharedPlanId -notmatch '/resourceGroups/shared-rg-teambuilder24bc/providers/Microsoft.Web/serverfarms/shared-plan-teambuilder24bc$') {
         throw 'Dev app is not using the shared hosting resource group.'
     }
+
+    $global:ContainerTestCommands.Clear()
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target Orchestrator
+    $devOrchestratorCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name shared-orchestrator-teambuilder24bc ' } | Select-Object -First 1
+    if ($null -eq $devOrchestratorCreation) { throw 'The shared orchestrator app was not created independently of the web app.' }
+    if ($devOrchestratorCreation -notmatch '--resource-group shared-rg-teambuilder24bc ') {
+        throw 'The orchestrator app is not hosted in the shared plan resource group.'
+    }
     $global:ContainerTestCommands.Clear()
     $global:ContainerTestExisting = $true
     $global:ContainerTestAppsExist = $true
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment dev -Target WebApp
     if ($global:ContainerTestCommands | Where-Object { $_ -match '^(provider register|acr create|appservice plan create|webapp create) |--linux-fx-version|--runtime' }) {
         throw 'Infrastructure rerun registered an existing provider, recreated resources, or overwrote the deployed container.'
     }
 
     $global:ContainerTestCommands.Clear()
     $global:ContainerTestAppsExist = $false
-    & "$repoRoot/infrastructure/AppService.ps1" -Environment prod
-    $prodCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create ' }
+    & "$repoRoot/infrastructure/AppService.ps1" -Environment prod -Target WebApp
+    $prodCreation = $global:ContainerTestCommands | Where-Object { $_ -match '^webapp create .*--name prod-web-teambuilder24bc ' } | Select-Object -First 1
     if ($prodCreation -notmatch '--plan (?<PlanId>\S+)' -or $Matches.PlanId -ne $sharedPlanId -or
         $prodCreation -notmatch '--resource-group prod-rg-teambuilder24bc ' -or
         ($global:ContainerTestCommands | Where-Object { $_ -match '^appservice plan create ' })) {
@@ -154,19 +168,49 @@ finally {
     Remove-Variable ContainerTestCommands, ContainerTestExisting, ContainerTestAppsExist -Scope Global
 }
 
-foreach ($pipeline in @('.pipelines/teambuilder-build.pipeline.yaml', '.pipelines/teambuilder-release.pipeline.yaml')) {
+$includes = @{
+    '.pipelines/infrastructure-release.pipeline.yaml' = @('infrastructure-jobs.yaml')
+    '.pipelines/teambuilder-build.pipeline.yaml' = @('build-steps.yaml')
+    '.pipelines/teambuilder-release.pipeline.yaml' = @('release-jobs.yaml')
+    '.pipelines/teambuilder.pipeline.yaml' = @('infrastructure-jobs.yaml', 'build-steps.yaml', 'release-jobs.yaml')
+}
+foreach ($pipeline in $includes.Keys) {
     $yaml = Get-Content (Join-Path $repoRoot $pipeline) -Raw
-    $blocks = [regex]::Matches($yaml, '(?m)^(?<indent> +)(?:script|inlineScript): \|\r?\n(?<body>(?:(?:\k<indent>  .*| *)\r?\n?)+)')
-    if ($blocks.Count -eq 0) { throw "No inline scripts found in '$pipeline'." }
+    foreach ($template in $includes[$pipeline]) {
+        if ($yaml -notmatch [regex]::Escape("templates/$template")) { throw "Pipeline '$pipeline' does not include '$template'." }
+    }
+}
+
+$infra = Get-Content (Join-Path $repoRoot '.pipelines/templates/infrastructure-jobs.yaml') -Raw
+$build = Get-Content (Join-Path $repoRoot '.pipelines/templates/build-steps.yaml') -Raw
+$release = Get-Content (Join-Path $repoRoot '.pipelines/templates/release-jobs.yaml') -Raw
+foreach ($template in @($build, $release)) {
+    $blocks = [regex]::Matches($template, '(?m)^(?<indent> +)(?:script|inlineScript): \|\r?\n(?<body>(?:(?:\k<indent>  .*| *)\r?\n?)+)')
+    if ($blocks.Count -eq 0) { throw 'A shared pipeline template has no inline scripts.' }
     foreach ($block in $blocks) {
         $tokens = $null
         $parseErrors = $null
         [void][System.Management.Automation.Language.Parser]::ParseInput($block.Groups['body'].Value, [ref]$tokens, [ref]$parseErrors)
         if ($parseErrors.Count -gt 0) { throw ($parseErrors | Out-String) }
     }
-    if ($yaml -notmatch "vmImage: 'ubuntu-latest'" -or $yaml -notmatch 'image.tar' -or $yaml -match 'zipDeploy|runFromPackage') {
-        throw "Pipeline '$pipeline' does not use the Linux container artifact contract."
-    }
+}
+if ($infra -notmatch '(?s)job: ApproveInfrastructure.*?pool: server.*?ManualValidation@1.*?onTimeout: ''reject''.*?deployment: DeployInfrastructure.*?dependsOn: ApproveInfrastructure.*?SqlDatabase\.ps1.*?ConnectionStrings\.ps1.*?SQL_ADMIN_PASSWORD: \$\(sqlAdminPassword\)') {
+    throw 'Shared infrastructure jobs must require approval and provision connection string references after SQL.'
+}
+if ($release -notmatch '(?s)job: ApproveRelease.*?pool: server.*?ManualValidation@1.*?onTimeout: ''reject''.*?deployment: DeployWebApp.*?dependsOn: ApproveRelease.*?deployment: DeployOrchestrator.*?dependsOn: DeployWebApp') {
+    throw 'Shared release jobs must require approval before both deployments.'
+}
+if ($build -notmatch 'image.tar' -or $build -notmatch 'Verify Chromium' -or $release -notmatch 'image.tar' -or $release -match 'zipDeploy|runFromPackage') {
+    throw 'Shared build and release templates must preserve the tested Linux container artifact contract.'
+}
+if (($release | Select-String -Pattern '\$\{\{ parameters\.artifactPath \}\}' -AllMatches).Matches.Count -ne 2 -or $release -match '\$\(artifactPath\)') {
+    throw 'Both release images must use the supplied template artifact path.'
+}
+$combined = Get-Content (Join-Path $repoRoot '.pipelines/teambuilder.pipeline.yaml') -Raw
+$standalone = Get-Content (Join-Path $repoRoot '.pipelines/teambuilder-release.pipeline.yaml') -Raw
+if ($combined -notmatch '(?s)artifactSource: current.*artifactPath: ''\$\(Pipeline.Workspace\)''.*buildId: ''\$\(Build.BuildId\)''' -or
+    $standalone -notmatch '(?s)artifactSource: build.*artifactPath: ''\$\(Pipeline.Workspace\)/build''.*buildId: ''\$\(resources.pipeline.build.runID\)''') {
+    throw 'Release pipelines must select the matching artifact source, path, and build ID.'
 }
 
 $global:VaultTestCommands = [System.Collections.Generic.List[object]]::new()

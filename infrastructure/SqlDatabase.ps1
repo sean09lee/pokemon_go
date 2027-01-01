@@ -1,6 +1,7 @@
 # Creates/updates the SQL server (container) and the SQL database.
 # SqlAdminPassword is read from the SQL_ADMIN_PASSWORD environment variable by default
-# (mapped from the 'sqlAdminPassword' secret variable in the pipeline).
+# (mapped from the 'sqlAdminPassword' secret variable in the pipeline). On existing servers the
+# admin password is reset to that value so the server, Key Vault secret and migrator stay in sync.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -54,6 +55,19 @@ function Ensure-ProviderRegistered {
 
 Ensure-ProviderRegistered -Namespace 'Microsoft.Sql'
 
+# On Windows, az is a .cmd file, so cmd.exe can silently alter characters such as ^ & % in arguments.
+# The Azure CLI reads an '@<path>' argument from the file, which keeps the password off the command line.
+function Invoke-WithPasswordFile {
+    param([Parameter(Mandatory)][scriptblock]$Command)
+
+    $file = Join-Path ([System.IO.Path]::GetTempPath()) "sql-$([guid]::NewGuid())"
+    try {
+        [System.IO.File]::WriteAllText($file, $SqlAdminPassword)
+        & $Command "@$file"
+    }
+    finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+}
+
 # --- SQL server ---
 Write-Host "Checking SQL server '$server'..."
 $existingServer = Get-AzResourceOrNull "az sql server show --name $server --resource-group $rg"
@@ -66,7 +80,7 @@ if ($null -eq $existingServer) {
         throw "SQL admin password appears unresolved ('$SqlAdminPassword'). Define a secret pipeline variable named 'sqlAdminPassword' and map it to SQL_ADMIN_PASSWORD in the SQL Database task env block."
     }
     Write-Host "SQL server '$server' does not exist. Creating..."
-    $createServerOutput = az sql server create --name $server --resource-group $rg --location $names.Location --admin-user $adminUser --admin-password $SqlAdminPassword --minimal-tls-version $desiredMinTls --enable-public-network true 2>&1
+    $createServerOutput = Invoke-WithPasswordFile { param($passwordArgument) az sql server create --name $server --resource-group $rg --location $names.Location --admin-user $adminUser --admin-password $passwordArgument --minimal-tls-version $desiredMinTls --enable-public-network true 2>&1 }
     if ($LASTEXITCODE -ne 0) {
         $errorDetail = ($createServerOutput | Out-String).Trim()
         if ([string]::IsNullOrWhiteSpace($errorDetail)) {
@@ -89,6 +103,13 @@ else {
     else {
         Write-Host "No drift detected on SQL server '$server'."
     }
+
+    if ([string]::IsNullOrWhiteSpace($SqlAdminPassword) -or $SqlAdminPassword -match '^\$\([^)]+\)$') {
+        throw "SQL server '$server' exists but no admin password was provided. Map the 'sqlAdminPassword' secret variable to the SQL_ADMIN_PASSWORD environment variable."
+    }
+    Write-Host "Synchronizing admin password for SQL server '$server'..."
+    Invoke-WithPasswordFile { param($passwordArgument) az sql server update --name $server --resource-group $rg --admin-password $passwordArgument 2>&1 | Out-Null }
+    if ($LASTEXITCODE -ne 0) { throw "Failed to update the admin password on SQL server '$server'." }
 }
 
 # --- Firewall rule: allow Azure services (web app) to reach the server ---

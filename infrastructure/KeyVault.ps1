@@ -117,3 +117,10 @@ if ($null -eq $webAppPrincipalId) {
 else {
     Ensure-RoleAssignment -Scope $keyVaultScope -RoleName 'Key Vault Secrets User' -AssigneeObjectId $webAppPrincipalId -PrincipalType 'ServicePrincipal' -AssigneeDisplayName "web app '$webApp'"
 }
+
+$orchestrator = $names.OrchestratorWebApp
+$orchestratorPrincipalId = Get-WebAppPrincipalId -WebAppName $orchestrator -ResourceGroup $names.PlanResourceGroup
+if ($null -eq $orchestratorPrincipalId) {
+    throw "Orchestrator '$orchestrator' does not have a managed identity. Run the App Service step first."
+}
+Ensure-RoleAssignment -Scope $keyVaultScope -RoleName 'Key Vault Secrets User' -AssigneeObjectId $orchestratorPrincipalId -PrincipalType 'ServicePrincipal' -AssigneeDisplayName "orchestrator '$orchestrator'"

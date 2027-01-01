@@ -1,11 +1,14 @@
 using Azure.AI.AgentServer.Invocations;
 using TeamBuilder.Configurations.Extensions;
+using TeamBuilder.Data.Constants;
 using TeamBuilder.Orchestrator.Extensions;
 using TeamBuilder.Orchestrator.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
 var configuration = builder.Configuration;
+var localSqlConnection = configuration.GetConnectionString(DatabaseConstants.LocalSqlConnectionString);
+var useLocalSql = builder.Environment.IsDevelopment() && configuration.IsLocalLabel();
 
 // Add controllers
 services.AddControllers();
@@ -15,6 +18,7 @@ if (string.IsNullOrWhiteSpace(configuration["FOUNDRY_PROJECT_ENDPOINT"]))
 {
     services.AddAppConfiguration(configuration, builder.Environment);
 }
+configuration.ApplyOverride(localSqlConnection, useLocalSql);
 
 // Add services
 services.AddOrchestratorServices();

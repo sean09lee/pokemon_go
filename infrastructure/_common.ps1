@@ -55,6 +55,7 @@ function Get-InfraNames {
         PlanResourceGroup = "shared-rg-teambuilder$unique"
         Plan          = "shared-plan-teambuilder$unique"
         WebApp        = "$Environment-web-teambuilder$unique"
+        OrchestratorWebApp = "shared-orchestrator-teambuilder$unique"
         Registry      = "${Environment}acrteambuilder$unique"
         AppInsights   = "$Environment-insights-teambuilder$unique"
         LogAnalytics  = "$Environment-logs-teambuilder$unique"
@@ -62,7 +63,7 @@ function Get-InfraNames {
         KeyVault      = "$Environment-kv-teambuilder$unique"
         StorageAccount = "${Environment}stateambuilder$unique"
         SqlServer     = "$Environment-sql-teambuilder$unique"
-        SqlDatabase   = "$Environment-db-teambuilder$unique"
+        SqlDatabase   = 'TeamBuilder'
         SqlFirewallRule = "$Environment-firewall-teambuilder$unique"
         SqlAdminUser  = 'teambuilderadmin'
         AiFoundry     = "$Environment-ai-teambuilder$unique"
